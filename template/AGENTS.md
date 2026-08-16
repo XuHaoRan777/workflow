@@ -6,7 +6,9 @@
 
 <PROJECT_SUMMARY>
 
-产品、架构、技术栈和已验证能力从 [`docs/index.md`](docs/index.md) 进入。新会话或新任务先读该入口，再按任务读取相关 context、Backlog、活动工作单元和当前规格。
+产品、架构、技术栈和已验证能力从 [`docs/index.md`](docs/index.md) 进入。新会话或新任务先读该入口，再按任务读取相关 context、Backlog、活动工作单元和当前规格。协议版本、源仓库 revision、项目画像和 Harness 状态以 [`docs/context/workflow-adoption.md`](docs/context/workflow-adoption.md) 为准。
+
+本项目接入分成四层：本协议负责 Governance；`workflow-adoption.md` 负责 Project Adapter；项目代码和基础设施负责 Business Runtime；模型、工具、沙箱、线程状态和评估等 Optional Agent Harness 只有在接入声明中明确时才存在。业务队列、定时任务和普通 worker 不自动成为 Agent Harness。
 
 ## 2. 权威性与冲突
 
@@ -41,6 +43,7 @@ Context -> Spec -> Plan -> Implement -> Stabilize -> Verify -> Final Review -> P
 | 实现、Loop、压缩、换会话、Subagent | [`execution.md`](docs/agent/execution.md) |
 | 构建、测试、迁移、代码审查、Promote | [`verification.md`](docs/agent/verification.md) |
 | 提交、推送、外部调用、发布、进程和端口 | [`git-and-operations.md`](docs/agent/git-and-operations.md) |
+| Agent runtime、工具、MCP、沙箱、审批、checkpoint 或 evaluator | [`harness.md`](docs/agent/harness.md) |
 | 代码、注释和敏感配置 | [`code-quality.md`](docs/agent/code-quality.md) |
 
 路由文档只能细化本内核，不得降低确认边界、权威顺序、安全要求或验证门禁。
@@ -48,7 +51,7 @@ Context -> Spec -> Plan -> Implement -> Stabilize -> Verify -> Final Review -> P
 ## 6. 最小质量与安全门禁
 
 - 每个任务完成前必须有测试命令、检查结果或可复现人工流程。
-- 文档变更执行 `<DOC_VALIDATION_COMMAND>`；代码变更执行 `<PROJECT_VERIFICATION>`。
+- 文档变更执行 `<DOC_VALIDATION_COMMAND>`；代码变更执行 `<PROJECT_VERIFICATION>`。每条验证结果按 [`verification.md`](docs/agent/verification.md) 的证据字段记录，不能用“已运行”替代状态和可复现信息。
 - 高风险路径覆盖失败、越权、重复、并发、幂等和边缘情况。
 - 数据库结构使用版本化前向迁移，不强制同步或破坏迁移历史。
 - 不泄露或写入凭据、私钥和敏感数据；示例只使用完整占位符。
@@ -59,6 +62,7 @@ Context -> Spec -> Plan -> Implement -> Stabilize -> Verify -> Final Review -> P
 ## 7. 文档职责
 
 - `AGENTS.md`：强制内核与路由。
+- `docs/context/workflow-adoption.md`：协议版本、源 revision、项目适配层和 Harness 状态。
 - `docs/agent/`：按触发条件读取的强制细则。
 - `docs/context/`：长期产品、架构、技术和工作方式。
 - `docs/work/<id>/spec.md`：拟实现目标、非目标和验收标准。

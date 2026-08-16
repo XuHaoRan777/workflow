@@ -5,10 +5,11 @@
 ## 读取顺序
 
 1. 读取根 [`AGENTS.md`](../../AGENTS.md) 和 [`docs/index.md`](../index.md)。
-2. 按任务读取 context、当前规格、ADR、pitfalls 和 research。
-3. 读取 [`docs/backlog.md`](../backlog.md)，确认活动单元、状态和依赖。
-4. 读取目标单元的 `README.md`、`spec.md` 和 `plan.md`；按当前 TNN 链接读取补充材料。
-5. 执行 `<DOC_VALIDATION_COMMAND>`，检查 `git status --short` 和相关差异，保护已有修改。
+2. 读取 [`context/workflow-adoption.md`](../context/workflow-adoption.md)，确认协议版本、源 revision、项目画像、允许路径、验证命令、环境依赖和 Harness 状态。
+3. 按任务读取 context、当前规格、ADR、pitfalls 和 research。
+4. 读取 [`docs/backlog.md`](../backlog.md)，确认活动单元、状态和依赖。
+5. 读取目标单元的 `README.md`、`spec.md` 和 `plan.md`；按当前 TNN 链接读取补充材料。
+6. 执行 `<DOC_VALIDATION_COMMAND>`，检查 `git status --short`、基线 commit 和相关差异，保护已有修改。
 
 只读调查和明确的文档初始化可以不创建工作单元；涉及代码、架构、配置或数据的独立目标必须归入已批准工作单元。新目标先说明范围、非目标、依赖和风险，获得用户同意后才能创建 `<WORK_ID_PREFIX>-*`。
 
@@ -31,7 +32,7 @@ Scope Preflight 必须说明：
 
 ## 运行条件 Preflight
 
-记录工具链和依赖、配置完整性、敏感文件跟踪状态、服务可用性、端口和临时资源、数据库迁移策略、外部接收方及允许数据、Git/发布授权、用户待处理事项和残余风险。
+记录工具链和依赖、配置完整性、敏感文件跟踪状态、服务可用性、端口和临时资源、数据库迁移策略、外部接收方及允许数据、Git/发布授权、基线 commit、允许修改路径、批准引用、用户待处理事项和残余风险。若接入声明存在 Agent Harness，再记录其 runtime、工具/沙箱策略、checkpoint、事件/观测和 evaluator；`agent_harness: none` 时明确标记为不适用。
 
 `Preflight 状态：passed` 只有在 Scope Review 为 `保留`、适用 TNN 都有完整范围卡且运行条件完成后才能开始功能编码。动态依赖在实际启动前再次检查；失败按已记录恢复策略处理或标记 `blocked`。
 

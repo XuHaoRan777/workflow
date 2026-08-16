@@ -36,6 +36,15 @@
 - 拆分建议及依赖：
 - 任务范围卡位置：`plan.md` 内联或同一工作单元中的 `tNN-*.md`
 
+## 变更授权与证据基线
+
+- `baseline_commit`：
+- `allowed_paths`：
+- `approved_change_refs`：用户指令、`spec.md`、ADR 或其他批准引用
+- `change_manifest`：文件/目录 -> 目的；未列出的变更停止并报告
+- 提交/推送/发布授权：
+- Harness 状态：从 `docs/context/workflow-adoption.md` 读取；`none` 或具体 runtime
+
 ## 编码前 Preflight
 
 - 工具链与依赖：
@@ -48,6 +57,10 @@
 - 用户待处理事项：
 - 残余风险：
 - 结论：
+
+## 验证证据摘要
+
+每条验证记录至少包含：`status`（`passed|failed|blocked|not-run|skipped`）、`command`、`exit_code`、`commit_sha`、`run_id`、`environment`、`artifact`、`timestamp`；`failed|blocked|not-run|skipped` 必须补 `reason`。
 
 ## 阶段和里程碑
 

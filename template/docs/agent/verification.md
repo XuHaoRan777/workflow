@@ -12,6 +12,24 @@
 
 文档变更执行 `<DOC_VALIDATION_COMMAND>` 和 `git diff --check`。
 
+## 统一验证证据
+
+每条命令、测试、构建、静态检查或人工流程都在 `plan.md` 记录一条证据。字段如下：
+
+| 字段 | 要求 |
+| --- | --- |
+| `status` | `passed`、`failed`、`blocked`、`not-run` 或 `skipped` |
+| `command` | 实际执行的完整命令；人工流程写步骤和入口 |
+| `exit_code` | 进程退出码；未执行或人工流程写 `n/a` 并说明原因 |
+| `commit_sha` | 被验证代码的 commit；工作树验证写 `working-tree:<sha>` 或列出基线 |
+| `run_id` | CI/job/test run 标识；本地没有时使用 `local-<timestamp>` |
+| `environment` | OS、运行时、关键依赖、服务/容器和配置档位 |
+| `artifact` | 日志、报告、截图或 `none`；路径必须可访问 |
+| `timestamp` | ISO 8601 完成时间，含时区 |
+| `reason` | `failed`、`blocked`、`not-run` 或 `skipped` 必填 |
+
+`passed` 只表示该证据在记录的环境中通过；`blocked` 表示前置条件或权限阻止执行；`not-run` 表示尚未尝试；`skipped` 表示有明确的适用性理由。受环境限制的失败不能写成通过，也不能用一次“全量检查”覆盖未执行的门禁。
+
 ## 最终代码审查
 
 代码变更工作单元必须有一个最终代码审查任务。它位于任务表最后，依赖全部实现、稳定化和常规验证任务，并审查完整差异、规格、长期文档、公共契约、安全、测试缺口和人工检查缺口。

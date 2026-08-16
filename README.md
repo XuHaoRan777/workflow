@@ -2,7 +2,7 @@
 
 本仓库维护一套面向长周期 AI 编码任务的文档工作流。它把批准范围、任务边界、执行状态和验证证据持久化，使任务在新会话、上下文压缩、多人审查和后续修复中仍能恢复，并减少任务表持续膨胀、重复确认授权和历史文档被改写的问题。
 
-当前仓库只维护工作流协议、文档模板和工作流研究记录，不包含项目代码、产品规格或机器校验器。
+当前仓库只维护工作流协议、文档模板、研究记录和可选的 Agent Harness 接入契约，不包含项目代码、产品规格或 Agent runtime。当前协议版本为 `1.1.0`；目标项目必须在 `docs/context/workflow-adoption.md` 固化实际采用版本、源仓库 revision 和接入日期。
 
 ## 目标
 
@@ -29,6 +29,7 @@
 | 风险驱动验证与 Evaluator Feedback | 测试、构建、检查、人工流程或独立审查必须给出可复现证据；finding 返回原 `owner TNN` 闭环，而不是按审查轮次膨胀任务表。 |
 | 有限并行与单一写入者 | 多代理优先用于独立、读密集的调查、测试和审查。主 Agent 保留用户意图、集成和最终验证，共享文件或状态同时只有一个写入者。 |
 | 历史不可变与向前覆盖 | 归档单元保存当时的规格和证据；后续修正、扩展或替代通过新单元及关系字段表达，不回写历史正文。 |
+| 分层接入与可选 Harness | Governance、Project Adapter、Business Runtime 和 Optional Agent Harness 分开记录。Harness 是模型/工具执行层，不是本生命周期的额外阶段，也不是项目必须购买的 Harness Inc 产品。 |
 
 这些理念是可检验的设计假设，不是永久教条。是否增加或删除流程机制，应以任务耗时、压缩次数、返工原因、缺陷逃逸率、人工干预次数和可复现实验为依据。
 
@@ -60,6 +61,17 @@ flowchart LR
 | Final Review | 独立审查记录 | 完整差异无未处理 finding |
 | Promote | `docs/specs/`、ADR、changelog | 只同步已实现并验证的当前事实 |
 | Archive | 历史工作单元与索引 | 技术门禁完成，活动索引已更新 |
+
+Agent Harness 与上述生命周期正交：工作流 Loop 管理批准目标、任务状态和工程证据；Agent Loop（若存在）管理模型、工具、上下文、审批和运行时状态。没有 Agent Harness 时，项目仍可完整采用本工作流，但必须把 `agent_harness: none` 写入接入声明；业务队列、定时任务或工作进程不能仅因“可恢复”而被称为 Agent Harness。
+
+## 四层边界
+
+| 层 | 负责什么 | 当前仓库是否实现 |
+| --- | --- | --- |
+| Governance | 生命周期、批准范围、任务所有权、验证门禁和历史关系 | 是，本文档与 `template/docs/agent/` |
+| Project Adapter | 项目入口、技术命令、环境依赖、允许路径和本地扩展 | 由接入项目维护，模板见 `template/docs/context/workflow-adoption.md` |
+| Business Runtime | 产品代码、数据库、队列、API、UI 和部署运行时 | 否，由目标项目维护 |
+| Optional Agent Harness | 模型-工具循环、线程/检查点、沙箱、MCP、审批、观测和评估 | 否；按需接入，契约见 `template/docs/agent/harness.md` |
 
 ## 核心模型
 
@@ -108,6 +120,8 @@ workflow/
     AGENTS.md
     docs/
       index.md
+      context/
+        workflow-adoption.md
       backlog.md
       agent/
         README.md
@@ -116,6 +130,7 @@ workflow/
         execution.md
         verification.md
         git-and-operations.md
+        harness.md
         code-quality.md
       work/
         README.md
@@ -131,10 +146,11 @@ workflow/
 
 1. 将 `template/AGENTS.md` 和 `template/docs/` 复制到目标项目根目录。
 2. 将所有 `<...>` 占位符替换为项目真实值。
-3. 在 `AGENTS.md` 中填写项目入口、工作单元编号前缀、确认边界和最小质量门禁。
-4. 在 `docs/index.md` 中登记项目的 context、当前规格和验证入口。
-5. 根据项目技术栈补充 `code-quality.md` 与 `verification.md`，不把领域规则堆回根 `AGENTS.md`。
-6. 新工作单元从 `docs/work/_template/` 创建；已有活动单元在真实恢复或重开时迁移。
+3. 在 `docs/context/workflow-adoption.md` 固化协议版本、源仓库 revision、接入日期、项目画像、Harness 状态、本地扩展和验证入口。
+4. 在 `AGENTS.md` 中填写项目入口、工作单元编号前缀、确认边界和最小质量门禁。
+5. 在 `docs/index.md` 中登记项目的 context、接入声明、当前规格和验证入口。
+6. 根据项目技术栈补充 `code-quality.md` 与 `verification.md`，不把领域规则堆回根 `AGENTS.md`。
+7. 新工作单元从 `docs/work/_template/` 创建；已有活动单元在真实恢复或重开时迁移。
 
 必须替换的占位符：
 
@@ -148,6 +164,12 @@ workflow/
 | `<PROJECT_VERIFICATION>` | 技术栈验证命令或链接 | `pnpm test && pnpm build` |
 | `<DOC_VALIDATION_COMMAND>` | 文档校验命令 | `python scripts/validate_docs.py` |
 | `<PROJECT_CODE_QUALITY>` | 项目代码规范与官方资料 | `docs/context/tech-stack.md` |
+| `<WORKFLOW_PROTOCOL_VERSION>` | 目标项目采用的协议版本 | `1.1.0` |
+| `<WORKFLOW_SOURCE_REPOSITORY>` | 工作流协议源仓库 | `https://github.com/<owner>/<repo>` |
+| `<WORKFLOW_SOURCE_REVISION>` | 接入时固定的 commit/tag | `<commit-or-tag>` |
+| `<WORKFLOW_ADOPTED_AT>` | 接入日期 | `YYYY-MM-DD` |
+| `<PROJECT_PROFILE>` | 项目运行时和交付形态 | `Node service / monorepo / ...` |
+| `<AGENT_HARNESS>` | Agent Harness 名称、版本或 `none` | `none` |
 
 ## 迁移边界
 
@@ -173,6 +195,6 @@ workflow/
 
 工作流规则先在本仓库修改和审查，再按项目领域边界同步到使用方。同步时应保持语义一致，但允许目标项目补充技术栈、数据安全和外部服务规则。
 
-每条规则只保留一个权威位置：根 `AGENTS.md` 保存所有任务都必须知道的内核；`docs/agent/` 按触发条件保存细则；模板只保留字段骨架并链接回协议。
+每条规则只保留一个权威位置：根 `AGENTS.md` 保存所有任务都必须知道的内核；`docs/agent/` 按触发条件保存细则；`docs/context/workflow-adoption.md` 保存项目接入事实；模板只保留字段骨架并链接回协议。协议行为改变时提升版本号，并要求新接入或主动迁移的活动单元记录采用版本；历史 `docs/work/` 不因版本升级而批量回写。
 
 本仓库暂不提供机器校验器。引入校验器时应使用显式契约版本，只对新单元或已主动迁移的活动单元启用，避免追溯扫描历史记录。

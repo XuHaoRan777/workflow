@@ -1,5 +1,9 @@
 # 实现、Loop 与恢复
 
+## 两种 Loop
+
+工作流 Loop 是本协议的 `spec -> plan -> implement -> verify` 任务循环；Agent Loop（仅在接入声明启用 Harness 时存在）是模型、工具、上下文和运行时状态的循环。前者的 `TNN`、`plan.md` 和验证证据不能冒充后者的 thread、checkpoint 或 event log；后者的 session log 也不能替代工作单元批准和工程验证。
+
 ## 单任务 Loop
 
 一次循环只推进一个当前 TNN：

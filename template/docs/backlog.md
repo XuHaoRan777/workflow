@@ -11,5 +11,5 @@
 ```markdown
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| `<WORK_ID_PREFIX>-001` | [示例](work/<WORK_ID_PREFIX>-001-example/README.md) | `draft` | - | 完成规格并请求批准 |
+| `<WORK_ID_PREFIX>-001` | [从模板创建](work/_template/README.md) | `draft` | - | 完成规格并请求批准 |
 ```

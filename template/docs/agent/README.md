@@ -9,6 +9,7 @@
 | [`execution.md`](execution.md) | 实现、Loop、压缩、换会话、Subagent | 单任务推进、恢复和委派边界 |
 | [`verification.md`](verification.md) | 构建、测试、迁移、审查、Promote | 风险驱动验证、最终审查和收尾 |
 | [`git-and-operations.md`](git-and-operations.md) | Git、外部服务、进程、端口、发布 | 授权、清理和不可逆操作 |
+| [`harness.md`](harness.md) | Agent runtime、工具、MCP、沙箱、审批、checkpoint、观测或 evaluator | 可选 Harness 的边界和接入契约 |
 | [`code-quality.md`](code-quality.md) | 编码、审查、注释、敏感配置 | 可读性、边界和安全要求 |
 
 工作单元字段见 [`docs/work/README.md`](../work/README.md)。
