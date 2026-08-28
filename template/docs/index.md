@@ -26,6 +26,7 @@
 | `adr/` | 决策历史 | 重要取舍及原因 |
 | `changelog/` | 完成历史 | 已完成的重要变化 |
 | `research/` | 外部输入 | 调研、比较和实验 |
+| `pitfalls.md` | 累积经验 | 已踩过且可能重复的具体问题 |
 
 ## 权威职责
 
@@ -38,4 +39,5 @@
 ## 项目验证
 
 - 文档：`<DOC_VALIDATION_COMMAND>`
+- 工作流结构：`<WORKFLOW_CHECK_COMMAND>`
 - 项目：`<PROJECT_VERIFICATION>`

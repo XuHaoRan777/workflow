@@ -13,3 +13,6 @@
 *~
 .obsidian
 
+# MCP 工具过程产物
+.playwright-mcp/
+

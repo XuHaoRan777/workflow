@@ -24,6 +24,7 @@
 ## 本地扩展
 
 - 文档校验：`<DOC_VALIDATION_COMMAND>`
+- 工作流结构校验：`<WORKFLOW_CHECK_COMMAND>`（默认 `python scripts/check_workflow.py`）
 - 项目验证：`<PROJECT_VERIFICATION>`
 - 边界或结构检查：`<BOUNDARY_CHECK_COMMAND_OR_NONE>`
 - 环境依赖：`<ENVIRONMENT_DEPENDENCIES>`

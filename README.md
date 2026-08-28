@@ -2,7 +2,7 @@
 
 本仓库维护一套面向长周期 AI 编码任务的文档工作流。它把批准范围、任务边界、执行状态和验证证据持久化，使任务在新会话、上下文压缩、多人审查和后续修复中仍能恢复，并减少任务表持续膨胀、重复确认授权和历史文档被改写的问题。
 
-当前仓库只维护工作流协议、文档模板、研究记录和可选的 Agent Harness 接入契约，不包含项目代码、产品规格或 Agent runtime。当前协议版本为 `1.1.0`；目标项目必须在 `docs/context/workflow-adoption.md` 固化实际采用版本、源仓库 revision 和接入日期。
+当前仓库只维护工作流协议、文档模板、研究记录和可选的 Agent Harness 接入契约，不包含项目代码、产品规格或 Agent runtime。当前协议版本为 `1.2.0`；目标项目必须在 `docs/context/workflow-adoption.md` 固化实际采用版本、源仓库 revision 和接入日期。
 
 ## 目标
 
@@ -54,13 +54,13 @@ flowchart LR
 | --- | --- | --- |
 | Context | `docs/context/`、ADR、当前规格 | 产品、架构和长期约束有唯一事实源 |
 | Spec | `docs/work/<id>/spec.md` | 目标、非目标、AC、风险和授权得到批准 |
-| Plan | `docs/work/<id>/plan.md` | Scope Review、依赖和任务范围卡可执行 |
-| Implement | 代码、配置和迁移 | 当前 TNN 的交付物完成 |
+| Plan | `docs/work/<id>/plan.md` | Scope Review、数据侦察、预估、并行分组和任务范围卡可执行 |
+| Implement | 代码、配置和迁移 | 当前 TNN 的交付物完成，`实际` 已记录 |
 | Stabilize | 原 TNN 或 remediation TNN | 范围内缺陷修复且回归通过 |
 | Verify | `plan.md` 证据摘要 | 适用测试、构建、检查或人工流程通过 |
-| Final Review | 独立审查记录 | 完整差异无未处理 finding |
+| Final Review | 独立审查记录 | 在非编写上下文中走完失败域清单，完整差异无未处理 finding |
 | Promote | `docs/specs/`、ADR、changelog | 只同步已实现并验证的当前事实 |
-| Archive | 历史工作单元与索引 | 技术门禁完成，活动索引已更新 |
+| Archive | 历史工作单元与索引 | 技术门禁完成，工作树干净，活动索引已更新 |
 
 Agent Harness 与上述生命周期正交：工作流 Loop 管理批准目标、任务状态和工程证据；Agent Loop（若存在）管理模型、工具、上下文、审批和运行时状态。没有 Agent Harness 时，项目仍可完整采用本工作流，但必须把 `agent_harness: none` 写入接入声明；业务队列、定时任务或工作进程不能仅因“可恢复”而被称为 Agent Harness。
 
@@ -79,11 +79,13 @@ Agent Harness 与上述生命周期正交：工作流 Loop 管理批准目标、
 
 一个工作单元只有一个可观察的主要交付目标，默认最多包含两个紧密相关能力。能力按用户或系统结果定义，不按应用、包、技术名词或 CRUD 动作计数。
 
-`3-7` 个实现/验证任务只是经验区间。达到 8 个主要任务、增加高风险边界或出现第二个独立失败域时，触发 Scope Review，但不自动拆分。
+任务按工作量而非仅按逻辑边界划分。每个 TNN 记录 `预估`（`S=1`、`M=3`、`L=8`，折算标度 100 行手写 diff/点），完成时记录 `实际` 行数。任务条目数不再作为量级触发条件：条目数是静态且可辩论的，偏差是动态且可核对的。
+
+已完成任务的累计 `实际` 达到 `预估总量` 的 `1.5` 倍时触发 Scope Review，在 `plan.md` 的 `偏差记录` 写明低估原因并重排剩余任务。偏差记录跨工作单元累积，用于校准后续预估——否则工作流对自身成本没有任何度量。
 
 ### Scope Review
 
-Scope Review 使用以下问题判断工作是否仍应保留在同一个单元：
+除偏差触发外，增加高风险边界或出现第二个独立失败域时同样触发。Scope Review 使用以下问题判断工作是否仍应保留在同一个单元：
 
 - 是否只有一个用户可观察的主要交付目标？
 - 能力是否共享主要失败域、事实源、恢复或回滚策略？
@@ -91,18 +93,30 @@ Scope Review 使用以下问题判断工作是否仍应保留在同一个单元�
 - 公共契约、数据库、权限、队列、外部适配器和 UI 分别由哪个 TNN 拥有？
 - 新内容是否引入独立发布、回滚、权限或外部接收方边界？
 
-结论为 `保留` 时，记录紧密耦合理由和共同边界；结论为 `拆分` 时，只提出拆分方案，获得用户批准后才能创建新的工作单元。
+结论为 `保留` 时，理由必须引用具体 AC 编号、代码路径或失败现象，说明拆分后哪个中间态不可交付；「不可独立发布」这类结论式表述不构成理由。结论为 `拆分` 时，只提出拆分方案，获得用户批准后才能创建新的工作单元。
+
+任务划分本身是 Agent 的自主职责，不需要逐个任务向用户申请批准。Scope Review 的作用是让低估尽早暴露，而不是增加许可环节。
 
 ### 任务范围卡
 
 每个实现或验证 TNN 都对应唯一任务范围卡：
 
 ```text
-交付物 + 输入 + 输出 + 主失败域 + 非目标
+交付物 + 输入 + 输出 + 主失败域 + 写入路径 + 非目标
 + AC 映射 + 验证 + 失败/修复归属
 ```
 
 最终代码审查使用独立审查契约，不伪装成普通实现任务。
+
+### 并行分区
+
+任务默认不串行。`主失败域` 不同、`写入路径` 两两不相交且互不依赖的任务分配同一 `并行组`，校验器检查组内写入路径是否冲突。串行化是成本而不是安全默认值；把明显独立的任务串成一条链需要在 Scope Preflight 说明原因。
+
+### 单一复审层
+
+任务级只运行机器门（受影响模块测试、构建、类型检查、静态检查、边界检查），不安排独立复审轮次。工作单元级最终审查是唯一的复审层，作为代价必须逐项走完失败域清单（认证与授权投影、越权与混淆代理、并发与幂等、数据解码与序列化、迁移与回滚、敏感数据与日志），见 [`verification.md`](template/docs/agent/verification.md)。
+
+这一层必须在没有编写过这批代码的上下文中执行，并在 `plan.md` 记录 `审查上下文`。删掉分层复审省下的是墙钟，不是"审查者可以是作者"这个独立约束：写代码的上下文持有当时的判断依据，用它审查等于把实现意图当成正确性证据。同一层还需要取舍标准——只报改变行为、权限、数据正确性、失败模式或回滚可行性的问题，格式与命名类合并为一条且上限 5 项，无法判定的写成待验证假设而不是 finding。
 
 ### 修复归属
 
@@ -118,11 +132,15 @@ workflow/
   README.md
   template/
     AGENTS.md
+    scripts/
+      README.md
+      check_workflow.py
     docs/
       index.md
+      pitfalls.md
+      backlog.md
       context/
         workflow-adoption.md
-      backlog.md
       agent/
         README.md
         startup.md
@@ -132,6 +150,14 @@ workflow/
         git-and-operations.md
         harness.md
         code-quality.md
+      specs/
+        README.md
+      adr/
+        README.md
+      changelog/
+        README.md
+      research/
+        README.md
       work/
         README.md
         _template/
@@ -163,8 +189,15 @@ workflow/
 | `<PROJECT_BOUNDARIES>` | 需确认的领域边界 | `认证、支付、外部服务` |
 | `<PROJECT_VERIFICATION>` | 技术栈验证命令或链接 | `pnpm test && pnpm build` |
 | `<DOC_VALIDATION_COMMAND>` | 文档校验命令 | `python scripts/validate_docs.py` |
+| `<WORKFLOW_CHECK_COMMAND>` | 工作流结构校验命令 | `python scripts/check_workflow.py` |
 | `<PROJECT_CODE_QUALITY>` | 项目代码规范与官方资料 | `docs/context/tech-stack.md` |
-| `<WORKFLOW_PROTOCOL_VERSION>` | 目标项目采用的协议版本 | `1.1.0` |
+| `<ALLOWED_PATHS>` | 允许修改路径 | `apps/**, packages/**, docs/**` |
+| `<BOUNDARY_CHECK_COMMAND_OR_NONE>` | 架构边界检查命令 | `pnpm run boundaries` 或 `none` |
+| `<BUSINESS_RUNTIME_ENTRY>` | 业务运行时入口 | `apps/api`、`apps/web` |
+| `<ENVIRONMENT_DEPENDENCIES>` | 环境与服务依赖 | `Node 24, PostgreSQL 17, Redis` |
+| `<GIT_OPERATION_AUTHORIZATION>` | 提交/推送/发布授权 | `允许提交，不推送` |
+| `<HARNESS_ENTRY_OR_NONE>` | Agent Harness 入口 | `none` |
+| `<WORKFLOW_PROTOCOL_VERSION>` | 目标项目采用的协议版本 | `1.2.0` |
 | `<WORKFLOW_SOURCE_REPOSITORY>` | 工作流协议源仓库 | `https://github.com/<owner>/<repo>` |
 | `<WORKFLOW_SOURCE_REVISION>` | 接入时固定的 commit/tag | `<commit-or-tag>` |
 | `<WORKFLOW_ADOPTED_AT>` | 接入日期 | `YYYY-MM-DD` |
@@ -172,6 +205,25 @@ workflow/
 | `<AGENT_HARNESS>` | Agent Harness 名称、版本或 `none` | `none` |
 
 ## 迁移边界
+
+### 1.1.0 -> 1.2.0 破坏性变更
+
+| 变更 | 影响 |
+| --- | --- |
+| 任务表 7 列 -> 9 列（新增 `并行组`、`预估`、`实际`） | 旧 `plan.md` 结构校验失败 |
+| 任务范围卡新增 `写入路径` | 旧范围卡缺字段 |
+| 证据契约 9 字段 -> 4+1（移除 `commit_sha`、`run_id`、`environment`、`timestamp`） | 旧证据行仍合法，多余字段不报错 |
+| 移除 `压缩恢复次数`、上下文预算字段 | 旧字段无害残留 |
+| Scope Review 量级触发由任务数改为预估偏差 1.5 倍 | 需补 `预估总量` 才能判定 |
+| 新增归档门 `--archive-gate` | 脏工作树不能归档 |
+| 最终审查新增 `审查上下文` 字段 | 代码变更单元缺该字段校验失败 |
+
+已接入项目按以下顺序迁移，**不要批量回写历史单元**：
+
+1. 复制 `template/scripts/check_workflow.py`，在 `workflow-adoption.md` 登记 `<WORKFLOW_CHECK_COMMAND>`。
+2. 校验器只扫描 `docs/work/` 下的活动单元。归档单元保持原文；若旧活动单元暂不迁移，先从 Backlog 确认其归档状态。
+3. 新建单元直接使用 1.2.0 骨架。旧活动单元只在真实恢复或重开时补 `并行组`、`预估`、`实际` 和 `写入路径`。
+4. 迁移完成后在 `workflow-adoption.md` 更新采用版本。
 
 - 新契约直接用于新建工作单元。
 - 旧活动单元只在以后真实恢复或重开时补 Scope 和范围卡。
@@ -197,4 +249,6 @@ workflow/
 
 每条规则只保留一个权威位置：根 `AGENTS.md` 保存所有任务都必须知道的内核；`docs/agent/` 按触发条件保存细则；`docs/context/workflow-adoption.md` 保存项目接入事实；模板只保留字段骨架并链接回协议。协议行为改变时提升版本号，并要求新接入或主动迁移的活动单元记录采用版本；历史 `docs/work/` 不因版本升级而批量回写。
 
-本仓库暂不提供机器校验器。引入校验器时应使用显式契约版本，只对新单元或已主动迁移的活动单元启用，避免追溯扫描历史记录。
+机器校验器为 [`template/scripts/check_workflow.py`](template/scripts/check_workflow.py)，检查项和设计边界见 [`template/scripts/README.md`](template/scripts/README.md)。它只对 `docs/work/` 下的活动单元生效，不追溯扫描归档单元。
+
+新增检查项的标准是完全确定性：任何需要判断"理由是否充分"的规则留在 `docs/agent/` 由执行者遵守，不进校验器。规则能编码为检查时优先编码，而不是继续加长 `AGENTS.md`。

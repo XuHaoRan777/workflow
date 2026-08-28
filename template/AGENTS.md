@@ -18,7 +18,7 @@
 
 ## 3. 确认边界
 
-开始涉及代码、架构、配置或数据的工作前，完成文档检查、工作区检查和工作单元 Preflight。创建新的 `<WORK_ID_PREFIX>-*`，或改变已批准规格未列出的产品行为、API、数据库、认证、权限、安全、外部服务、数据用途、部署拓扑和验收标准，必须先说明并等待用户确认。
+开始涉及代码、架构、配置或数据的工作前，完成文档检查、工作区检查和 Preflight（含 Scope Preflight、数据侦察、Runtime Preflight）。创建新的 `<WORK_ID_PREFIX>-*`，或改变已批准规格未列出的产品行为、API、数据库、认证、权限、安全、外部服务、数据用途、部署拓扑和验收标准，必须先说明并等待用户确认。
 
 用户批准的 `spec.md` 范围视为已确认。范围内的实现选择、重构、缺陷修复、回归验证、本地可撤销资源和合成或脱敏联调可以自主执行；发布、生产操作、真实凭据轮换和真实数据写入仍需单独授权。
 
@@ -51,7 +51,8 @@ Context -> Spec -> Plan -> Implement -> Stabilize -> Verify -> Final Review -> P
 ## 6. 最小质量与安全门禁
 
 - 每个任务完成前必须有测试命令、检查结果或可复现人工流程。
-- 文档变更执行 `<DOC_VALIDATION_COMMAND>`；代码变更执行 `<PROJECT_VERIFICATION>`。每条验证结果按 [`verification.md`](docs/agent/verification.md) 的证据字段记录，不能用“已运行”替代状态和可复现信息。
+- 文档变更执行 `<DOC_VALIDATION_COMMAND>`；工作单元结构变更执行 `<WORKFLOW_CHECK_COMMAND>`；代码变更执行 `<PROJECT_VERIFICATION>`。每条验证结果按 [`verification.md`](docs/agent/verification.md) 的证据字段记录，不能用“已运行”替代状态和可复现信息。
+- 归档前执行 `<WORKFLOW_CHECK_COMMAND> --archive-gate`，工作树必须干净。
 - 高风险路径覆盖失败、越权、重复、并发、幂等和边缘情况。
 - 数据库结构使用版本化前向迁移，不强制同步或破坏迁移历史。
 - 不泄露或写入凭据、私钥和敏感数据；示例只使用完整占位符。
@@ -61,7 +62,7 @@ Context -> Spec -> Plan -> Implement -> Stabilize -> Verify -> Final Review -> P
 
 ## 7. 文档职责
 
-- `AGENTS.md`：强制内核与路由。
+- `AGENTS.md` 与 `CLAUDE.md`：强制内核与路由。两者内容必须逐字一致，只是文件名分别服务 Codex 与 Claude Code；改一份必须同步另一份，由 `<WORKFLOW_CHECK_COMMAND>` 检查。
 - `docs/context/workflow-adoption.md`：协议版本、源 revision、项目适配层和 Harness 状态。
 - `docs/agent/`：按触发条件读取的强制细则。
 - `docs/context/`：长期产品、架构、技术和工作方式。
