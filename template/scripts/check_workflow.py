@@ -432,6 +432,13 @@ def check_unit(unit: Path, root: Path, report: Report) -> None:
     plan = read(plan_path)
     where = str(plan_path.relative_to(root))
 
+    # 已归档单元按迁移边界保持历史原文，不为补字段而回写；结构检查对它们无意义。
+    # 只校验归档状态本身合法，其余检查跳过——否则历史单元的报错会淹没当前单元的结果。
+    archive = field_value(plan, "归档状态")
+    if archive is not None and not is_placeholder(archive) and first_enum(archive) == "archived":
+        check_statuses(plan, report, where)
+        return
+
     tasks = parse_tasks(plan, report, where)
     if not tasks:
         report.warn(where, "任务表为空或未解析到 TNN 行")
