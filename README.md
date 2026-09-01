@@ -2,7 +2,7 @@
 
 本仓库维护一套面向长周期 AI 编码任务的文档工作流。它把批准范围、任务边界、执行状态和验证证据持久化，使任务在新会话、上下文压缩、多人审查和后续修复中仍能恢复，并减少任务表持续膨胀、重复确认授权和历史文档被改写的问题。
 
-当前仓库只维护工作流协议、文档模板、研究记录和可选的 Agent Harness 接入契约，不包含项目代码、产品规格或 Agent runtime。当前协议版本为 `1.3.1`；目标项目必须在 `docs/context/workflow-adoption.md` 固化实际采用版本、源仓库 revision 和接入日期。
+当前仓库只维护工作流协议、文档模板、研究记录和可选的 Agent Harness 接入契约，不包含项目代码、产品规格或 Agent runtime。当前协议版本为 `1.3.2`；目标项目必须在 `docs/context/workflow-adoption.md` 固化实际采用版本、源仓库 revision 和接入日期。
 
 ## 目标
 
@@ -207,7 +207,7 @@ workflow/
 | `<ENVIRONMENT_DEPENDENCIES>` | 环境与服务依赖 | `Node 24, PostgreSQL 17, Redis` |
 | `<GIT_OPERATION_AUTHORIZATION>` | 提交/推送/发布授权 | `允许提交，不推送` |
 | `<HARNESS_ENTRY_OR_NONE>` | Agent Harness 入口 | `none` |
-| `<WORKFLOW_PROTOCOL_VERSION>` | 目标项目采用的协议版本 | `1.3.1` |
+| `<WORKFLOW_PROTOCOL_VERSION>` | 目标项目采用的协议版本 | `1.3.2` |
 | `<WORKFLOW_SOURCE_REPOSITORY>` | 工作流协议源仓库 | `https://github.com/<owner>/<repo>` |
 | `<WORKFLOW_SOURCE_REVISION>` | 接入时固定的 commit/tag | `<commit-or-tag>` |
 | `<WORKFLOW_ADOPTED_AT>` | 接入日期 | `YYYY-MM-DD` |
@@ -215,6 +215,18 @@ workflow/
 | `<AGENT_HARNESS>` | Agent Harness 名称、版本或 `none` | `none` |
 
 ## 迁移边界
+
+### 1.3.1 -> 1.3.2 分区判定前置
+
+本版只调整一条规则的位置和触发时机，不新增字段、检查项或机制。
+
+`1.3.1` 及以前，`startup.md` 的多工作单元规划节以「一次规划多个独立目标时」为前提，规定了判定为多目标之后做什么，但没有任何一步要求先判定是不是多目标。粒度判据在 `work-units.md`，两节之间零交叉引用。默认行为因此偏向单单元：含多件事的需求顺着读取顺序走进单单元 Preflight，直到累计实际达预估 `1.5` 倍才由 Scope Review 判 `拆分`，退回事后补救。
+
+| 变更 | 影响 |
+| --- | --- |
+| 多工作单元规划节增加判定前置句，并链接 `work-units.md` 的粒度判据 | 判据仍只在 `work-units.md` 一处；新增的是读取顺序上的接入点 |
+
+迁移：复制新版 `docs/agent/startup.md` 的多工作单元规划节，在 `workflow-adoption.md` 更新版本。无破坏性变更，活动单元和归档单元都不需回写。
 
 ### 1.3.0 -> 1.3.1 收尾节修复
 
