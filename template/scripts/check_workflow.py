@@ -366,6 +366,31 @@ def check_authorization_conflict(spec: str, plan: str, report: Report, where: st
             )
 
 
+def check_structure_registry(spec: str, plan: str, report: Report, where: str) -> None:
+    """检查 14：`新增结构登记` 引用的 AC 编号必须在 `spec.md` 中定义。
+
+    字段级扩张不触发确认边界，是范围控制的实际漏洞。本检查只能确认登记表
+    指向的 AC 存在，不能确认该 AC 真的需要这项结构，也不能发现漏登记的字段。
+    """
+    declared = set(re.findall(r"AC-(\d+)", spec))
+    for cells in parse_table_rows(plan, "结构"):
+        if len(cells) < 3:
+            continue
+        structure = strip_code_marks(cells[0])
+        if not structure or is_placeholder(cells[0]):
+            continue
+        refs = re.findall(r"AC-(\d+)", cells[2])
+        if not refs:
+            report.error(where, f"`新增结构登记` 的 `{structure}` 未指向任何 AC 编号")
+            continue
+        for ref in refs:
+            if ref not in declared:
+                report.error(
+                    where,
+                    f"`新增结构登记` 的 `{structure}` 指向 `AC-{ref}`，但 `spec.md` 未定义该 AC",
+                )
+
+
 def check_links(path: Path, root: Path, report: Report) -> None:
     """检查 11：Markdown 内部相对链接可达。"""
     text = read(path)
@@ -459,6 +484,7 @@ def check_unit(unit: Path, root: Path, report: Report) -> None:
             if value not in SPEC_STATUS:
                 report.error(spec_where, f"规格状态 `{value}` 不在 {sorted(SPEC_STATUS)}")
         check_authorization_conflict(spec, plan, report, where)
+        check_structure_registry(spec, plan, report, where)
     else:
         report.error(str(unit.relative_to(root)), "缺少 spec.md")
 

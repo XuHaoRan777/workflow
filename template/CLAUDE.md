@@ -22,6 +22,8 @@
 
 用户批准的 `spec.md` 范围视为已确认。范围内的实现选择、重构、缺陷修复、回归验证、本地可撤销资源和合成或脱敏联调可以自主执行；发布、生产操作、真实凭据轮换和真实数据写入仍需单独授权。
 
+「实现选择自主」不覆盖新增持久化和契约结构。数据库表/列/枚举值、公共 API 字段与可选参数、配置项、特性开关和共享类型字段必须在 `plan.md` 的 `新增结构登记` 指向一条已存在的 AC；指不出 AC 的不实现。用户没有要求的功能点和字段只能在讨论设计阶段提出，`spec.md` 写定后不再补充。规则见 [`startup.md`](docs/agent/startup.md) 与 [`work-units.md`](docs/agent/work-units.md)。
+
 项目额外确认边界：<PROJECT_BOUNDARIES>
 
 ## 4. 最小 Loop
@@ -55,6 +57,7 @@ Context -> Spec -> Plan -> Implement -> Stabilize -> Verify -> Final Review -> P
 - 归档前执行 `<WORKFLOW_CHECK_COMMAND> --archive-gate`，工作树必须干净。
 - 高风险路径覆盖失败、越权、重复、并发、幂等和边缘情况。
 - 数据库结构使用版本化前向迁移，不强制同步或破坏迁移历史。
+- 涉及数据库读写的任务标记 `done` 前清理本任务产生的测试数据，并在证据记录清理方式。
 - 不泄露或写入凭据、私钥和敏感数据；示例只使用完整占位符。
 - 临时进程、容器和端口在启动前记录归属，任务结束后清理。
 
@@ -66,12 +69,16 @@ Context -> Spec -> Plan -> Implement -> Stabilize -> Verify -> Final Review -> P
 - `docs/context/workflow-adoption.md`：协议版本、源 revision、项目适配层和 Harness 状态。
 - `docs/agent/`：按触发条件读取的强制细则。
 - `docs/context/`：长期产品、架构、技术和工作方式。
-- `docs/work/<id>/spec.md`：拟实现目标、非目标和验收标准。
-- `docs/work/<id>/plan.md`：当前 Scope、任务状态、阻塞和验证证据。
-- `docs/specs/`：已实现并验证的当前事实。
+- `docs/work/<id>/spec.md`：拟实现目标、非目标、验收标准和落点功能文档索引。
+- `docs/work/<id>/plan.md`：当前 Scope、任务状态、新增结构登记、阻塞和验证证据。
+- `docs/specs/`：已实现并验证的当前事实，包括业务逻辑、数据库字段、代码位置和业务修订记录。
 - `docs/adr/`、`docs/changelog/`、`docs/research/`：决策、完成变化和外部输入。
 
 项目文档统一写入 `docs/`。每条规则或事实只保留一个权威位置。
+
+功能细节只住在 `docs/specs/`：业务逻辑、行为说明、数据库表和字段、实体路径、业务方法路径。工作单元文档不重复这些内容，只写实现哪个功能文档的哪一节加验收标准。跨文档只建立索引，不复制正文。
+
+业务描述分散进任务文档后，每个单元都会为自身可读性重述上下文并带入当时的理解偏差；几个单元之后没有任何一处完整，而每一处看起来都完整。任务文档记录的是"当时做了什么"，它是快照，不承载会变的描述。
 
 ## 8. 停止条件
 
