@@ -66,7 +66,7 @@ Scope Preflight 必须说明：
 
 ### Runtime Preflight
 
-记录工具链和依赖、配置完整性、敏感文件跟踪状态、服务可用性、端口和临时资源、数据库迁移策略、外部接收方及允许数据、Git/发布授权、基线 commit、允许修改路径、批准引用、用户待处理事项和残余风险。若接入声明存在 Agent Harness，再记录其 runtime、工具/沙箱策略、checkpoint、事件/观测和 evaluator；`agent_harness: none` 时明确标记为不适用。
+记录工具链和依赖、配置完整性、敏感文件跟踪状态、服务可用性、端口和临时资源、数据库迁移策略、外部接收方及允许数据、Git/发布授权、基线 commit、允许修改路径、批准引用和用户待处理事项。决定继续时接受的风险登记到 `plan.md` 的 `当前风险` 并随执行更新，不在 Preflight 另存一份快照。若接入声明存在 Agent Harness，再记录其 runtime、工具/沙箱策略、checkpoint、事件/观测和 evaluator；`agent_harness: none` 时明确标记为不适用。
 
 `Preflight 状态：passed` 只有在 Scope Review 为 `保留`、适用 TNN 都有完整范围卡且运行条件完成后才能开始功能编码。动态依赖在实际启动前再次检查；失败按已记录恢复策略处理或标记 `blocked`。
 

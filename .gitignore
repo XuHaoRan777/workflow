@@ -16,3 +16,7 @@
 # MCP 工具过程产物
 .playwright-mcp/
 
+# Python 字节码（运行 check_workflow.py 产生）
+__pycache__/
+*.py[cod]
+

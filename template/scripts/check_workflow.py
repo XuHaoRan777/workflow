@@ -43,7 +43,7 @@ EVIDENCE_FIELDS = ("status", "command", "exit_code", "artifact")
 PUSH_KEYWORDS = ("提交", "推送", "发布")
 EMPTY_VALUES = {"", "-", "无", "待填", "tbd", "todo", "n/a", "pending"}
 
-REVIEW_CONTEXT = {"新会话", "独立 Subagent", "同会话"}
+REVIEW_CONTEXT = {"换上下文", "同会话"}
 
 
 @dataclass

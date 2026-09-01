@@ -2,7 +2,7 @@
 
 本仓库维护一套面向长周期 AI 编码任务的文档工作流。它把批准范围、任务边界、执行状态和验证证据持久化，使任务在新会话、上下文压缩、多人审查和后续修复中仍能恢复，并减少任务表持续膨胀、重复确认授权和历史文档被改写的问题。
 
-当前仓库只维护工作流协议、文档模板、研究记录和可选的 Agent Harness 接入契约，不包含项目代码、产品规格或 Agent runtime。当前协议版本为 `1.3.0`；目标项目必须在 `docs/context/workflow-adoption.md` 固化实际采用版本、源仓库 revision 和接入日期。
+当前仓库只维护工作流协议、文档模板、研究记录和可选的 Agent Harness 接入契约，不包含项目代码、产品规格或 Agent runtime。当前协议版本为 `1.3.1`；目标项目必须在 `docs/context/workflow-adoption.md` 固化实际采用版本、源仓库 revision 和接入日期。
 
 ## 目标
 
@@ -207,7 +207,7 @@ workflow/
 | `<ENVIRONMENT_DEPENDENCIES>` | 环境与服务依赖 | `Node 24, PostgreSQL 17, Redis` |
 | `<GIT_OPERATION_AUTHORIZATION>` | 提交/推送/发布授权 | `允许提交，不推送` |
 | `<HARNESS_ENTRY_OR_NONE>` | Agent Harness 入口 | `none` |
-| `<WORKFLOW_PROTOCOL_VERSION>` | 目标项目采用的协议版本 | `1.3.0` |
+| `<WORKFLOW_PROTOCOL_VERSION>` | 目标项目采用的协议版本 | `1.3.1` |
 | `<WORKFLOW_SOURCE_REPOSITORY>` | 工作流协议源仓库 | `https://github.com/<owner>/<repo>` |
 | `<WORKFLOW_SOURCE_REVISION>` | 接入时固定的 commit/tag | `<commit-or-tag>` |
 | `<WORKFLOW_ADOPTED_AT>` | 接入日期 | `YYYY-MM-DD` |
@@ -215,6 +215,20 @@ workflow/
 | `<AGENT_HARNESS>` | Agent Harness 名称、版本或 `none` | `none` |
 
 ## 迁移边界
+
+### 1.3.0 -> 1.3.1 收尾节修复
+
+本版只删减和合并，不新增机制。修复 1.3.0 的一处断链：`plan.md` 的失败域清单少了第 7 项 `范围与结构膨胀`，而它是唯一核对 `新增结构登记` 的失败域。换上下文的审查者只读 `spec.md`、`plan.md` 和差异，按 6 项清单走完即认为完成，1.3.0 的结构登记在收尾侧没有对应核对动作。
+
+| 变更 | 影响 |
+| --- | --- |
+| 失败域清单补齐第 7 项，改为 7 行表格逐项填结论 | 新建单元适用；旧单元不回写 |
+| `审查上下文` 枚举 `新会话\|独立 Subagent\|同会话` -> `换上下文\|同会话` | **破坏性**：已写 `新会话` 或 `独立 Subagent` 的活动单元检查 12 失败 |
+| 删除 `残余风险`、`剩余风险`，合并到 `当前风险` | 旧字段无害残留 |
+| 删除单元级 `验证建议`（保留 finding 级）和 `审查范围` | 旧字段无害残留 |
+| 明确审查者不读 `执行记录` 的实现者结论 | 无校验器强制 |
+
+迁移：复制新版 `check_workflow.py` 和 `docs/work/_template/plan.md`，在 `workflow-adoption.md` 更新版本。已有活动单元只在真实恢复或重开时把 `审查上下文` 改为 `换上下文`；归档单元保持原文，校验器对 `archived` 只校验状态枚举。
 
 ### 1.2.0 -> 1.3.0 增量变更
 
