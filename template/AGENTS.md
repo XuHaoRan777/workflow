@@ -1,85 +1,102 @@
 # <PROJECT_NAME> 开发工作协议
 
-本文件是项目的最小强制执行内核。它只保留所有任务都必须知道的边界，并把按触发条件读取的细则路由到 [`docs/agent/`](docs/agent/README.md)。普通 `docs/` 文档不会因为存在于仓库中而自动成为强制协议。
+本文件是项目唯一的强制内核，每次会话必读。项目专属操作步骤在 [`docs/howto/`](docs/howto/)，按第 12 节的触发条件读取；其他 `docs/` 文档不因存在于仓库而自动生效。
 
 ## 1. 项目与入口
 
 <PROJECT_SUMMARY>
 
-产品、架构、技术栈和已验证能力从 [`docs/index.md`](docs/index.md) 进入。新会话或新任务先读该入口，再按任务读取相关 context、Backlog、活动工作单元和当前规格。协议版本、源仓库 revision、项目画像和 Harness 状态以 [`docs/context/workflow-adoption.md`](docs/context/workflow-adoption.md) 为准。
+新会话按顺序读：[`docs/index.md`](docs/index.md) → [`docs/specs/README.md`](docs/specs/README.md) 中与任务相关的模块 → [`docs/backlog.md`](docs/backlog.md) → 目标单元的 `spec.md`、`plan.md` → `<DOC_VALIDATION_COMMAND>` 和 `git status --short`。动手前先查 [`docs/pitfalls.md`](docs/pitfalls.md)。
 
-本项目接入分成四层：本协议负责 Governance；`workflow-adoption.md` 负责 Project Adapter；项目代码和基础设施负责 Business Runtime；模型、工具、沙箱、线程状态和评估等 Optional Agent Harness 只有在接入声明中明确时才存在。业务队列、定时任务和普通 worker 不自动成为 Agent Harness。
+## 2. 权威顺序
 
-## 2. 权威性与冲突
+用户最新指令 > 已批准 `spec.md` > `docs/specs/` 与 `docs/adr/` > `docs/context/` > 活动 `plan.md` > 代码实际状态。`specs/` 与代码不一致时，代码是事实，修 `specs/`；规格与代码冲突时，记录并停止扩大范围，不自行挑一份继续。每条事实只有一个权威位置，其他位置只链接。
 
-信息优先级：用户最新明确指令；已批准工作单元的 `spec.md`；`docs/context/` 与 ADR；`docs/specs/`；活动工作单元的 `plan.md`；代码、配置、数据和测试的实际状态。
+## 3. 确认边界与常设授权
 
-发现规格、文档与实现冲突时，记录冲突并停止扩大范围。每条长期事实只保留一个权威位置，其他位置只链接，不复制完整规则。
+必须先说明并等待确认：创建新 `<WORK_ID_PREFIX>-*`；改变已批准规格未列出的产品行为、对外 API 语义、认证/权限/资金语义、外部服务、数据用途、部署拓扑或验收标准；生产操作、真实凭据轮换、向未授权接收方发送真实数据。项目额外边界：<PROJECT_BOUNDARIES>
 
-## 3. 确认边界
+**常设授权**（写明确认日期，改变时更新本段）：<STANDING_AUTHORIZATION>
 
-开始涉及代码、架构、配置或数据的工作前，完成文档检查、工作区检查和 Preflight（含 Scope Preflight、数据侦察、Runtime Preflight）。创建新的 `<WORK_ID_PREFIX>-*`，或改变已批准规格未列出的产品行为、API、数据库、认证、权限、安全、外部服务、数据用途、部署拓扑和验收标准，必须先说明并等待用户确认。
+范围内的死链、配置错、陈旧构建产物、缺 import、测试污染、小幅重构直接修，`plan.md` 写一行，不停不问不开新单元。
 
-用户批准的 `spec.md` 范围视为已确认。范围内的实现选择、重构、缺陷修复、回归验证、本地可撤销资源和合成或脱敏联调可以自主执行；发布、生产操作、真实凭据轮换和真实数据写入仍需单独授权。
+## 4. 讨论阶段
 
-「实现选择自主」不覆盖新增持久化和契约结构。数据库表/列/枚举值、公共 API 字段与可选参数、配置项、特性开关和共享类型字段必须在 `plan.md` 的 `新增结构登记` 指向一条已存在的 AC；指不出 AC 的不实现。用户没有要求的功能点和字段只能在讨论设计阶段提出，`spec.md` 写定后不再补充。规则见 [`startup.md`](docs/agent/startup.md) 与 [`work-units.md`](docs/agent/work-units.md)。
-
-项目额外确认边界：<PROJECT_BOUNDARIES>
-
-## 4. 最小 Loop
+讨论设计是唯一可以提用户没要求的功能点、字段和约束的阶段；`spec.md` 写定后不再加，实现阶段更不加。建议分两栏呈现：
 
 ```text
-Context -> Spec -> Plan -> Implement -> Stabilize -> Verify -> Final Review -> Promote -> Archive
+你要求的（进入 spec.md）：<逐条复述>
+我建议补充的（默认不做，逐条采纳）：<建议> — 不加会怎样：<具体后果；"更严谨""便于扩展"不算后果>
 ```
 
-一个工作单元只有一个可观察的主要交付目标，默认最多两个紧密相关能力；一个 TNN 只有一个主要职责、失败域和可独立验收结果。默认一个工作区、一个当前任务和一个写入者；只读调查或审查可以并行，但不能改变持久状态。
+沉默和"你看着办"都不算采纳。被驳回的不重提、不换说法、不在实现阶段以"细节"名义加回。不确定用户要不要时，问一个问题，不提一条建议。每条 AC 标 `用户要求` 或 `建议采纳`，后者回顾时优先删。
 
-每个任务都在 `plan.md` 留下短结论和可复现证据。上下文压缩或新会话后，以 `spec.md`、`plan.md` 和 `docs/backlog.md` 恢复，不重新询问已经记录的批准。粒度、恢复和委派规则见 [`work-units.md`](docs/agent/work-units.md) 与 [`execution.md`](docs/agent/execution.md)。
+## 5. 工作单元与任务
 
-## 5. 强制路由
+一个工作单元 = 一个用户能观察到的交付目标，判断标准是"做完后用户能多做什么"；可跨前后端，但只解决一件事。目录 `docs/work/<WORK_ID_PREFIX>-NNN-slug/` 只有两个文件：`spec.md`（目标、非目标、AC、涉及的当前事实、批准记录）和 `plan.md`（状态、任务表、证据、决策与偏差），模板见 [`docs/work/_template/`](docs/work/_template/)。`spec.md` 的「涉及的当前事实」必须列出本单元会改动的 `docs/specs/` 文件和小节——它决定新会话该读哪几份规格，也决定收尾时改哪里。
 
-| 触发条件 | 必读协议 |
+状态枚举：`spec.md` 为 `draft|approved`，用户批准前不写代码；`plan.md` 工作单元状态 `draft|approved|in_progress|blocked|verified|descoped`，归档状态 `active|archived`（只配 `verified|descoped`）；任务 `pending|in_progress|blocked|done`。Backlog 只列 `active` 单元，状态与 `plan.md` 一致。
+
+任务按工作量切，一个任务一次会话能做完并验证；有代码变更时最后一项是「最终代码审查」。执行中追加的任务数超过批准时的一半，停下来开后续单元，不在本单元继续加。
+
+## 6. 执行 Loop 与停止条件
+
+一次只推进一个任务：选依赖满足的 `pending` 任务标 `in_progress`，实施、验证，在证据表加一行（`status`、`command`、`artifact`、备注；非 `passed` 写原因，写库任务写清理方式），标 `done|blocked`，自动推进下一个直到审查和归档完成。任务级只跑机器门（受影响模块测试、构建、类型检查、边界检查），不安排任务级复审。
+
+上下文压缩或新会话后，以 `spec.md`、`plan.md`、`backlog.md` 为准继续，不重新讨论已记录的批准；压缩后先把 `plan.md` 当前状态刷新到真实进度。验证失败记录现象、根因假设和下一次实验，不机械重试同一操作。
+
+Subagent 只做当前任务内的调查、审查或局部实现：未说明写入范围即只读，同一时刻最多一个写入型；不改 `spec.md`、`plan.md`、Backlog，不推送，不写生产数据。主 Agent 核对实际 diff 和命令结果后才接受。
+
+停止并报告证据：规格与代码冲突、AC 无法客观验证、需要扩大授权、连续修复仍无法解释失败、需要用户决定产品/数据语义或风险取舍。其余情况持续推进到归档，不因会话结束或局部测试通过而虚假完成。
+
+## 7. 结构必须指向 AC
+
+「实现选择自主」不覆盖新增持久化和契约结构。数据库表/列/枚举值/索引/约束、公共 API 字段与可选参数、共享类型字段、配置项和特性开关，必须能指向 `spec.md` 一条已存在的 AC；指不出的不实现，最终审查按差异核对。判断标准是能否指向 AC，不是能否想出用途——`metadata jsonb` 永远能编出一个将来的场景。
+
+## 8. 最终代码审查
+
+代码变更单元必须有，是任务表最后一项；未完成不得 `verified`、Promote 或归档。审查者必须是没写过这批代码的上下文（新会话或独立 Subagent），只读 `spec.md`、`plan.md` 和完整差异，不读实现者的推理；同会话审查必须在证据备注写明为什么无法换。逐项走完下表，每行写结论或不适用理由：
+
+| 失败域 | 必查 |
 | --- | --- |
-| 新任务、规划、Preflight、恢复 | [`startup.md`](docs/agent/startup.md) |
-| 创建、拆分、重开、归档工作单元或维护任务表 | [`work-units.md`](docs/agent/work-units.md) |
-| 实现、Loop、压缩、换会话、Subagent | [`execution.md`](docs/agent/execution.md) |
-| 构建、测试、迁移、代码审查、Promote | [`verification.md`](docs/agent/verification.md) |
-| 提交、推送、外部调用、发布、进程和端口 | [`git-and-operations.md`](docs/agent/git-and-operations.md) |
-| Agent runtime、工具、MCP、沙箱、审批、checkpoint 或 evaluator | [`harness.md`](docs/agent/harness.md) |
-| 代码、注释和敏感配置 | [`code-quality.md`](docs/agent/code-quality.md) |
+| 认证与授权投影 | 服务端实时判定、投影与实际权限一致、未知绑定 fail-closed |
+| 越权与混淆代理 | 调用方身份与资源归属、代理调用是否携带原始主体、敏感导出与审计 |
+| 并发与幂等 | 竞态与 TOCTOU、锁顺序、重复提交、重放 |
+| 数据解码与序列化 | 原生 SQL 返回类型、时间与数值解码、分页边界 |
+| 迁移与回滚 | 前向迁移可重放、迁移历史未被破坏、回滚边界 |
+| 敏感数据与日志 | 凭据/Token 未落盘、日志与报错脱敏、artifact 不含敏感值 |
+| 范围与结构膨胀 | schema、迁移、DTO、共享类型逐项对照 AC；指不出 AC 的字段、无调用方的枚举值和配置项 |
 
-路由文档只能细化本内核，不得降低确认边界、权威顺序、安全要求或验证门禁。
+只报改变运行时行为、权限、数据正确性、失败模式或回滚可行性的问题，以及有 AC 却无证据覆盖的路径；命名、格式、等价重写合并为一条，上限 5 项；无法判定的写成待验证假设，不算 finding。每条 finding 指明归哪个任务修，修完重跑审查。
 
-## 6. 最小质量与安全门禁
+## 9. 收尾
 
-- 每个任务完成前必须有测试命令、检查结果或可复现人工流程。
-- 文档变更执行 `<DOC_VALIDATION_COMMAND>`；工作单元结构变更执行 `<WORKFLOW_CHECK_COMMAND>`；代码变更执行 `<PROJECT_VERIFICATION>`。每条验证结果按 [`verification.md`](docs/agent/verification.md) 的证据字段记录，不能用“已运行”替代状态和可复现信息。
-- 归档前执行 `<WORKFLOW_CHECK_COMMAND> --archive-gate`，工作树必须干净。
-- 高风险路径覆盖失败、越权、重复、并发、幂等和边缘情况。
-- 数据库结构使用版本化前向迁移，不强制同步或破坏迁移历史。
-- 涉及数据库读写的任务标记 `done` 前清理本任务产生的测试数据，并在证据记录清理方式。
-- 不泄露或写入凭据、私钥和敏感数据；示例只使用完整占位符。
-- 临时进程、容器和端口在启动前记录归属，任务结束后清理。
+`verified|descoped` 后：先改 `docs/specs/` 对应小节并加一行修订记录（Promote；`descoped` 不 Promote，未完成项在 `plan.md` 留档）；`plan.md` 决策与偏差里会影响后续的决策升入 `docs/adr/` 或 `specs/`，可复现的坑升入 `pitfalls.md`；然后 `归档状态` 改 `archived`、从 Backlog 删行。归档前运行 `<DOC_VALIDATION_COMMAND> --archive-gate`，`git status --short` 必须为空；验证产物放单元 `evidence/` 或清理。
 
-详细矩阵和审查门禁见 [`verification.md`](docs/agent/verification.md)。Promote 只同步已实现并验证的事实；Archive 只在技术门禁完成后更新索引。历史工作单元保留原始证据，后续变化通过关系字段导航。
+任务需要用户人工验收时，交付一份验收脚本——步骤、预期结果、预期截图——证据标 `blocked`，登记到 Backlog「待人工验收」，Agent 转做下一个不依赖它的任务；用户攒够一批集中做。
 
-## 7. 文档职责
+## 10. 安全与资源底线
 
-- `AGENTS.md` 与 `CLAUDE.md`：强制内核与路由。两者内容必须逐字一致，只是文件名分别服务 Codex 与 Claude Code；改一份必须同步另一份，由 `<WORKFLOW_CHECK_COMMAND>` 检查。
-- `docs/context/workflow-adoption.md`：协议版本、源 revision、项目适配层和 Harness 状态。
-- `docs/agent/`：按触发条件读取的强制细则。
-- `docs/context/`：长期产品、架构、技术和工作方式。
-- `docs/work/<id>/spec.md`：拟实现目标、非目标、验收标准和落点功能文档索引。
-- `docs/work/<id>/plan.md`：当前 Scope、任务状态、新增结构登记、阻塞和验证证据。
-- `docs/specs/`：已实现并验证的当前事实，包括业务逻辑、数据库字段、代码位置和业务修订记录。
-- `docs/adr/`、`docs/changelog/`、`docs/research/`：决策、完成变化和外部输入。
+- 不读取 `.env*` 文件内容，需要配置项时只引用变量名。不泄露、复制或写入凭据、Cookie、私钥；示例只用完整占位符 `<secret>`、`${VAR}`、`[REDACTED]`。
+- 数据库结构变化使用版本化前向迁移，不改写已有迁移，不建临时库或 Schema。写库的任务 `done` 前清理本任务测试数据，优先事务回滚。
+- 提交、推送、发布、生产操作是不同授权。禁止 `git reset --hard`、`git checkout --` 等破坏性命令回退用户修改。
+- 启动进程、容器、端口前检查归属并记录，任务结束清理本任务资源。
 
-项目文档统一写入 `docs/`。每条规则或事实只保留一个权威位置。
+## 11. 文档职责
 
-功能细节只住在 `docs/specs/`：业务逻辑、行为说明、数据库表和字段、实体路径、业务方法路径。工作单元文档不重复这些内容，只写实现哪个功能文档的哪一节加验收标准。跨文档只建立索引，不复制正文。
+- `AGENTS.md`：本内核；`CLAUDE.md` 只含 `@AGENTS.md`。
+- `docs/specs/`：唯一的"现在是什么"。行为与不变量是权威；「数据契约」和代码路径标「归档时再生成」。修订记录只记用户或调用方可观察的行为变化，是历史变更的唯一位置，其余历史在 `git log`。
+- `docs/work/<id>/`：快照，只记目标、任务、证据、决策，不承载业务描述。
+- `docs/context/`：产品、技术栈、设计系统、开发环境等长期基线；`docs/adr/`：为什么这样决定；`docs/pitfalls.md`：已证实仍适用的坑；`docs/howto/`：项目专属操作步骤。
+- 项目文档只写 `docs/`，跨文档只链接不复制。
 
-业务描述分散进任务文档后，每个单元都会为自身可读性重述上下文并带入当时的理解偏差；几个单元之后没有任何一处完整，而每一处看起来都完整。任务文档记录的是"当时做了什么"，它是快照，不承载会变的描述。
+## 12. 项目专属
 
-## 8. 停止条件
+| 触发 | 读 |
+| --- | --- |
+| <触发条件> | [`docs/howto/<步骤>.md`](docs/howto/) |
+| 环境、端口、验证命令 | [`docs/context/dev-environment.md`](docs/context/dev-environment.md) |
 
-规格或权威事实冲突、AC 无法客观验证、需要扩大授权或依赖、连续修复仍无法解释失败，或需要用户决定产品、数据和风险语义时，停止并报告证据。除这些条件外，已批准单元持续推进到验证、最终审查和收尾。
+代码变更按受影响模块验证：<PROJECT_VERIFICATION>。高风险路径（认证、支付、权限、外部回调）必须覆盖失败、越权、重复、并发、幂等和边缘路径。
+
+代码规范：<CODE_QUALITY>
