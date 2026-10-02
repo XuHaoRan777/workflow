@@ -3,6 +3,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 
@@ -196,20 +197,24 @@ class ValidateDocsTests(unittest.TestCase):
         write_file(self.root, "docs/testlog.md", "\n".join(lines) + "\n")
 
     def test_testlog_within_budget_passes(self) -> None:
-        self._testlog([("2026-10-02", "待同步 specs/orders.md「接单」")] * 5 + [("2026-09-01", "已同步")])
-        self.assertEqual(self.codes(today=__import__("datetime").date(2026, 10, 3)), [])
+        self._testlog([("2026-10-02", "待同步 specs/orders.md「接单」")] * 5 + [("2026-10-01", "无")] * 3)
+        self.assertEqual(self.codes(today=date(2026, 10, 3)), [])
 
     def test_testlog_too_many_pending_is_reported(self) -> None:
         self._testlog([("2026-10-02", "待同步 x")] * 6)
-        self.assertIn("testlog-debt", self.codes(today=__import__("datetime").date(2026, 10, 2)))
+        self.assertIn("testlog-debt", self.codes(today=date(2026, 10, 2)))
 
-    def test_testlog_stale_pending_is_reported(self) -> None:
-        self._testlog([("2026-10-01", "待同步 x")])
-        self.assertIn("testlog-debt", self.codes(today=__import__("datetime").date(2026, 10, 4)))
+    def test_testlog_many_plain_rows_do_not_count_toward_cap(self) -> None:
+        self._testlog([("2026-10-02", "无")] * 12)
+        self.assertEqual(self.codes(today=date(2026, 10, 2)), [])
 
-    def test_testlog_synced_rows_do_not_count(self) -> None:
-        self._testlog([("2026-01-01", "已同步")] * 10)
-        self.assertEqual(self.codes(today=__import__("datetime").date(2026, 10, 4)), [])
+    def test_testlog_stale_buffer_is_reported_even_without_pending(self) -> None:
+        self._testlog([("2026-10-01", "无")])
+        self.assertIn("testlog-debt", self.codes(today=date(2026, 10, 4)))
+
+    def test_empty_testlog_passes(self) -> None:
+        self._testlog([])
+        self.assertEqual(self.codes(today=date(2026, 10, 4)), [])
 
     # 7. 归档门
     def test_archive_gate_requires_clean_worktree(self) -> None:

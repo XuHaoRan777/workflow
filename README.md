@@ -17,7 +17,7 @@ git config core.hooksPath scripts/hooks
 ## 两种工作模式
 
 - **建设**：新能力、改 schema、改支付/权限/认证语义。开单元、批准 `spec.md`、按任务推进、换上下文审查、归档时 Promote 到 `specs/`。
-- **修正**：真机测试中当场改。无单元无审查，用户在场的话即授权；只在动 schema、动支付/权限/认证语义、说不清要改哪些 specs 小节时停一次。每条改动记 `docs/testlog.md` 一行，提交带 `Mode: fix`；校验器在欠 5 条或 2 天未同步 specs 时催"收一下"。
+- **修正**：真机测试中当场改。无单元无审查，用户在场的话即授权；只在动 schema、动支付/权限/认证语义、说不清要改哪些 specs 小节时停一次。每条改动记 `docs/testlog.md` 一行，提交带 `Mode: fix`；校验器在欠 5 条或 2 天未同步 specs 时催"收一下"，收完清空——testlog 是缓冲不是日志，历史在 git log 和 specs 修订记录。
 
 一个任务或一轮修正占一个会话，上下文压缩即换会话。
 

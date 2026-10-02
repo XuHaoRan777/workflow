@@ -11,7 +11,7 @@
    `archived` 只能配 `verified` 或 `descoped`；同时 `active` 的单元不超过 3 个。
 4. Backlog 当前工作表与各单元 `plan.md` 的活动集合和状态一致。
 5. `specs/`、`context/`、`adr/`、`pitfalls.md` 不链接到 `docs/work/`。
-6. `docs/testlog.md` 的 `待同步` 行不超过 5 条，最早一条不超过 2 天。
+6. `docs/testlog.md` 的 `待同步` 行不超过 5 条，最早一行不超过 2 天。
 7. `--archive-gate`：工作树必须干净。
 
 `CLAUDE.md` 只含 `@AGENTS.md` 导入，不再需要内核同步检查。
@@ -47,9 +47,9 @@ ARCHIVABLE_WORK_STATUSES = {"verified", "descoped"}
 VALID_ARCHIVE_STATUSES = {"active", "archived"}
 # 活动单元上限：超过就说明归档没发生，活动单元会被反复读。
 MAX_ACTIVE_UNITS = 3
-# 修正记录 `待同步` 预算：条数或天数任一超限即报错，提示"收一下"。
+# 修正记录预算：`待同步` 条数或缓冲里最早一行的天数任一超限即报错，提示"收一下"。
 MAX_PENDING_SYNC_ROWS = 5
-MAX_PENDING_SYNC_DAYS = 2
+MAX_TESTLOG_AGE_DAYS = 2
 # 这些位置是"现在是什么"或长期基线，不得指向工作单元快照。
 NO_WORK_LINK_PREFIXES = ("docs/specs/", "docs/context/", "docs/adr/", "docs/pitfalls.md")
 TESTLOG_DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -292,27 +292,29 @@ def check_work_units(root: Path, issues: list[Issue]) -> dict[str, tuple[str, st
 
 
 def check_testlog(root: Path, issues: list[Issue], *, today: _dt.date) -> None:
-    """`待同步` 行数与最早日期不得超过预算。"""
+    """`待同步` 行数与缓冲里最早一行的年龄不得超过预算。"""
     path = root / "docs/testlog.md"
     if not path.is_file():
         return
     where = "docs/testlog.md"
-    pending: list[_dt.date] = []
+    dates: list[_dt.date] = []
+    pending = 0
     for line in markdown_without_fenced_code(read_text(path)).splitlines():
         if not line.startswith("|"):
             continue
         cells = split_table_row(line)
         if len(cells) < 5 or not TESTLOG_DATE_PATTERN.match(cells[0]):
             continue
+        dates.append(_dt.date.fromisoformat(cells[0]))
         if cells[4].startswith("待同步"):
-            pending.append(_dt.date.fromisoformat(cells[0]))
-    if not pending:
+            pending += 1
+    if not dates:
         return
-    if len(pending) > MAX_PENDING_SYNC_ROWS:
-        issues.append(Issue("testlog-debt", where, f"待同步 {len(pending)} 条，上限 {MAX_PENDING_SYNC_ROWS}，该收一下了"))
-    age = (today - min(pending)).days
-    if age > MAX_PENDING_SYNC_DAYS:
-        issues.append(Issue("testlog-debt", where, f"最早一条待同步已 {age} 天，上限 {MAX_PENDING_SYNC_DAYS} 天，该收一下了"))
+    if pending > MAX_PENDING_SYNC_ROWS:
+        issues.append(Issue("testlog-debt", where, f"待同步 {pending} 条，上限 {MAX_PENDING_SYNC_ROWS}，该收一下了"))
+    age = (today - min(dates)).days
+    if age > MAX_TESTLOG_AGE_DAYS:
+        issues.append(Issue("testlog-debt", where, f"最早一行已 {age} 天，上限 {MAX_TESTLOG_AGE_DAYS} 天，该收一下了"))
 
 
 def check_backlog(root: Path, states: dict[str, tuple[str, str]], issues: list[Issue]) -> None:
