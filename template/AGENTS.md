@@ -8,7 +8,7 @@
 
 新会话只读三样：本文件；目标工作单元的 `spec.md`、`plan.md` 及其「涉及的当前事实」列出的 `docs/specs/` 小节（修正模式改读 [`docs/testlog.md`](docs/testlog.md) 中仍为 `待同步|待审查` 的行）；然后跑 `<DOC_VALIDATION_COMMAND>` 和 `git status --short`。目标单元由用户指定，未指定时查 [`docs/backlog.md`](docs/backlog.md)「当前工作」。其余按需：[`docs/specs/README.md`](docs/specs/README.md) 定位模块时读；[`docs/pitfalls.md`](docs/pitfalls.md) 动手前按触发条件 grep，不通读；`backlog.md` 开单、归档、问进度时读。已归档单元是历史，只在当前 `spec.md`「依赖」列出或用户点名时读，不作为事实来源。
 
-一个任务或一轮修正占一个会话。上下文压缩发生后：写完手头的文件，把进度落到 `plan.md` 或 `testlog.md`，报告并请用户新开会话；不在压缩后的上下文里继续下一个任务。
+一个工作单元或一轮修正占一个会话：从 `plan.md` 当前状态连续推进到 `verified`/可归档，中途不换会话、不逐任务请示。上下文压缩发生后：写完手头的文件，把进度落到 `plan.md` 或 `testlog.md`，报告并请用户新开会话；不在压缩后的上下文里继续下一个任务。
 
 ## 2. 权威顺序
 
