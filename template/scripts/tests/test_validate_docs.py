@@ -146,7 +146,7 @@ class ValidateDocsTests(unittest.TestCase):
         create_work_unit(self.root, "EX-1-Bad_Name")
         self.assertIn("unit-id", self.codes())
 
-    # 4. Backlog 一致性
+    # 4. Backlog 一致性与活动单元上限
     def test_unlisted_active_unit_is_reported(self) -> None:
         create_work_unit(self.root)
         self.assertIn("backlog", self.codes())
@@ -161,7 +161,57 @@ class ValidateDocsTests(unittest.TestCase):
         register_backlog(self.root, [("EX-001", "EX-001-example", "in_progress")])
         self.assertIn("backlog", self.codes())
 
-    # 5. 归档门
+    def test_too_many_active_units_is_reported(self) -> None:
+        names = [f"EX-00{i}-unit{i}" for i in range(1, 5)]
+        for name in names:
+            create_work_unit(self.root, name)
+        register_backlog(self.root, [(n[:6], n, "in_progress") for n in names])
+        self.assertIn("active-units", self.codes())
+
+    def test_three_active_units_pass(self) -> None:
+        names = [f"EX-00{i}-unit{i}" for i in range(1, 4)]
+        for name in names:
+            create_work_unit(self.root, name)
+        register_backlog(self.root, [(n[:6], n, "in_progress") for n in names])
+        self.assertEqual(self.codes(), [])
+
+    # 5. 当前事实不指向工作单元
+    def test_spec_linking_to_work_unit_is_reported(self) -> None:
+        create_work_unit(self.root, work_status="verified", archive_status="archived")
+        write_file(self.root, "docs/specs/orders.md", "[设计](../work/EX-001-example/spec.md)\n")
+        self.assertIn("work-link", self.codes())
+
+    def test_backlog_and_unit_may_link_to_work(self) -> None:
+        create_work_unit(self.root)
+        register_backlog(self.root, [("EX-001", "EX-001-example", "in_progress")])
+        write_file(self.root, "docs/work/EX-001-example/plan.md",
+                   "# Plan\n\n## 当前状态\n\n- 工作单元状态：`in_progress`\n- 归档状态：`active`\n\n[spec](./spec.md)\n")
+        self.assertEqual(self.codes(), [])
+
+    # 6. 修正记录预算
+    def _testlog(self, rows: list[tuple[str, str]]) -> None:
+        lines = ["# 修正记录", "", "| 日期 | 场景 | 改动 | 验证 | specs | 审查 |", "| --- | --- | --- | --- | --- | --- |"]
+        for date, specs in rows:
+            lines.append(f"| {date} | s | c | v | {specs} | 无 |")
+        write_file(self.root, "docs/testlog.md", "\n".join(lines) + "\n")
+
+    def test_testlog_within_budget_passes(self) -> None:
+        self._testlog([("2026-10-02", "待同步 specs/orders.md「接单」")] * 5 + [("2026-09-01", "已同步")])
+        self.assertEqual(self.codes(today=__import__("datetime").date(2026, 10, 3)), [])
+
+    def test_testlog_too_many_pending_is_reported(self) -> None:
+        self._testlog([("2026-10-02", "待同步 x")] * 6)
+        self.assertIn("testlog-debt", self.codes(today=__import__("datetime").date(2026, 10, 2)))
+
+    def test_testlog_stale_pending_is_reported(self) -> None:
+        self._testlog([("2026-10-01", "待同步 x")])
+        self.assertIn("testlog-debt", self.codes(today=__import__("datetime").date(2026, 10, 4)))
+
+    def test_testlog_synced_rows_do_not_count(self) -> None:
+        self._testlog([("2026-01-01", "已同步")] * 10)
+        self.assertEqual(self.codes(today=__import__("datetime").date(2026, 10, 4)), [])
+
+    # 7. 归档门
     def test_archive_gate_requires_clean_worktree(self) -> None:
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         self.assertIn("archive-gate", self.codes(archive_gate=True))

@@ -2,26 +2,29 @@
 # -*- coding: utf-8 -*-
 """文档校验器。
 
-只保留五项机械检查，不做流程语义判断：
+只做机械检查，不做流程语义判断：
 
 1. 文档不含明文凭据或私钥。
 2. 文档内部相对链接可达（只检查指向 `docs/` 或根目录 Markdown 的链接；
    指向代码文件的链接不检查，历史单元指向已删除代码属正常现象）。
 3. 每个工作单元有 `spec.md` 和 `plan.md`，状态字段取值合法，
-   `archived` 只能配 `verified` 或 `descoped`。
+   `archived` 只能配 `verified` 或 `descoped`；同时 `active` 的单元不超过 3 个。
 4. Backlog 当前工作表与各单元 `plan.md` 的活动集合和状态一致。
-5. `--archive-gate`：工作树必须干净。
+5. `specs/`、`context/`、`adr/`、`pitfalls.md` 不链接到 `docs/work/`。
+6. `docs/testlog.md` 的 `待同步` 行不超过 5 条，最早一条不超过 2 天。
+7. `--archive-gate`：工作树必须干净。
 
 `CLAUDE.md` 只含 `@AGENTS.md` 导入，不再需要内核同步检查。
 
 用法：
-    python scripts/validate_docs.py [--root DIR] [--archive-gate]
+    python scripts/validate_docs.py [--root DIR] [--archive-gate] [--today YYYY-MM-DD]
 
 退出码 0 表示通过，1 表示存在错误。
 """
 from __future__ import annotations
 
 import argparse
+import datetime as _dt
 import re
 import subprocess
 import sys
@@ -42,6 +45,14 @@ VALID_WORK_STATUSES = {"draft", "approved", "in_progress", "blocked", "verified"
 # 可归档终态：`verified` 表示技术门禁通过，`descoped` 表示用户决定不再投入。
 ARCHIVABLE_WORK_STATUSES = {"verified", "descoped"}
 VALID_ARCHIVE_STATUSES = {"active", "archived"}
+# 活动单元上限：超过就说明归档没发生，活动单元会被反复读。
+MAX_ACTIVE_UNITS = 3
+# 修正记录 `待同步` 预算：条数或天数任一超限即报错，提示"收一下"。
+MAX_PENDING_SYNC_ROWS = 5
+MAX_PENDING_SYNC_DAYS = 2
+# 这些位置是"现在是什么"或长期基线，不得指向工作单元快照。
+NO_WORK_LINK_PREFIXES = ("docs/specs/", "docs/context/", "docs/adr/", "docs/pitfalls.md")
+TESTLOG_DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 PRIVATE_KEY_PATTERN = re.compile(
     r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", re.IGNORECASE
@@ -176,7 +187,7 @@ def parse_backlog_rows(content: str) -> list[list[str]]:
 
 
 # ---------------------------------------------------------------------------
-# 五项检查
+# 检查项
 # ---------------------------------------------------------------------------
 
 
@@ -207,6 +218,21 @@ def check_links(path: Path, content: str, root: Path, issues: list[Issue]) -> No
         in_root_md = resolved.parent == root.resolve() and resolved.suffix.lower() == ".md"
         if (in_docs or in_root_md) and not resolved.exists():
             issues.append(Issue("broken-link", where, f"链接目标不存在：{target}"))
+
+
+def check_no_work_links(path: Path, content: str, root: Path, issues: list[Issue]) -> None:
+    """`specs/`、`context/`、`adr/`、`pitfalls.md` 不得链接到 `docs/work/`。"""
+    where = relative(path, root)
+    if not where.startswith(NO_WORK_LINK_PREFIXES):
+        return
+    work_root = (root / "docs/work").resolve()
+    for raw in iter_markdown_link_targets(markdown_without_fenced_code(content)):
+        target = unquote(link_destination(raw).partition("#")[0])
+        if not target or EXTERNAL_LINK_PATTERN.match(target):
+            continue
+        resolved = (path.parent / target).resolve()
+        if work_root in resolved.parents:
+            issues.append(Issue("work-link", where, f"当前事实与长期基线不得指向工作单元：{target}"))
 
 
 def check_work_units(root: Path, issues: list[Issue]) -> dict[str, tuple[str, str]]:
@@ -257,7 +283,36 @@ def check_work_units(root: Path, issues: list[Issue]) -> dict[str, tuple[str, st
             )
         if work_status in VALID_WORK_STATUSES and archive_status in VALID_ARCHIVE_STATUSES:
             states[unit.name] = (archive_status, work_status)
+    active = sorted(name for name, (archive, _) in states.items() if archive == "active")
+    if len(active) > MAX_ACTIVE_UNITS:
+        issues.append(
+            Issue("active-units", "docs/work", f"同时 active 的单元 {len(active)} 个，上限 {MAX_ACTIVE_UNITS}：{', '.join(active)}")
+        )
     return states
+
+
+def check_testlog(root: Path, issues: list[Issue], *, today: _dt.date) -> None:
+    """`待同步` 行数与最早日期不得超过预算。"""
+    path = root / "docs/testlog.md"
+    if not path.is_file():
+        return
+    where = "docs/testlog.md"
+    pending: list[_dt.date] = []
+    for line in markdown_without_fenced_code(read_text(path)).splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = split_table_row(line)
+        if len(cells) < 5 or not TESTLOG_DATE_PATTERN.match(cells[0]):
+            continue
+        if cells[4].startswith("待同步"):
+            pending.append(_dt.date.fromisoformat(cells[0]))
+    if not pending:
+        return
+    if len(pending) > MAX_PENDING_SYNC_ROWS:
+        issues.append(Issue("testlog-debt", where, f"待同步 {len(pending)} 条，上限 {MAX_PENDING_SYNC_ROWS}，该收一下了"))
+    age = (today - min(pending)).days
+    if age > MAX_PENDING_SYNC_DAYS:
+        issues.append(Issue("testlog-debt", where, f"最早一条待同步已 {age} 天，上限 {MAX_PENDING_SYNC_DAYS} 天，该收一下了"))
 
 
 def check_backlog(root: Path, states: dict[str, tuple[str, str]], issues: list[Issue]) -> None:
@@ -314,8 +369,11 @@ def check_worktree_clean(root: Path, issues: list[Issue]) -> None:
 # ---------------------------------------------------------------------------
 
 
-def validate_repository(root: Path, *, archive_gate: bool = False) -> list[Issue]:
+def validate_repository(
+    root: Path, *, archive_gate: bool = False, today: _dt.date | None = None
+) -> list[Issue]:
     issues: list[Issue] = []
+    today = today or _dt.date.today()
 
     markdown_paths = [root / name for name in ("AGENTS.md", "CLAUDE.md") if (root / name).is_file()]
     docs_root = root / "docs"
@@ -325,9 +383,11 @@ def validate_repository(root: Path, *, archive_gate: bool = False) -> list[Issue
         content = read_text(path)
         check_sensitive(path, content, root, issues)
         check_links(path, content, root, issues)
+        check_no_work_links(path, content, root, issues)
 
     states = check_work_units(root, issues)
     check_backlog(root, states, issues)
+    check_testlog(root, issues, today=today)
 
     if archive_gate:
         check_worktree_clean(root, issues)
@@ -340,13 +400,14 @@ def main() -> int:
         "--root", type=Path, default=Path(__file__).resolve().parents[1], help="仓库根目录"
     )
     parser.add_argument("--archive-gate", action="store_true", help="归档门：要求 git 工作树干净")
+    parser.add_argument("--today", type=_dt.date.fromisoformat, default=None, help="覆盖当天日期（测试用）")
     args = parser.parse_args()
 
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
 
-    issues = validate_repository(args.root.resolve(), archive_gate=args.archive_gate)
+    issues = validate_repository(args.root.resolve(), archive_gate=args.archive_gate, today=args.today)
     for issue in issues:
         print(issue)
     if issues:
