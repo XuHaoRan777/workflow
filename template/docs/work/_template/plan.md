@@ -14,15 +14,15 @@
 
 ## 任务表
 
-| ID | 任务 | 状态 | 验证方式 |
+| ID | 任务 | 状态 | 交付的 AC 与证据 |
 | --- | --- | --- | --- |
 | T01 |  | `pending` |  |
 
-<!-- 状态：pending / in_progress / blocked / done。批准时不超过 8 行；有代码变更时最后一项是"最终代码审查"。执行中追加超过批准数一半就停，开后续单元。 -->
+<!-- 状态：pending / in_progress / blocked / done。批准时不超过 8 行，放不下就拆单元；有代码变更时最后一项是"最终代码审查"。B 单元按用户可观察的切片切，每行写交付哪几条 AC、在本任务内怎么取证，先行的数据结构任务写「无，机器门」，不设汇总验收任务。执行中追加超过批准数一半就停，开后续单元。 -->
 
 ## 证据
 
-<!-- 每个任务完成时一行。status：passed / failed / blocked / skipped；非 passed 写原因；写库任务写清理方式。最终审查那行的备注写明"新会话 / 独立 Subagent / 同会话（原因）"。需要用户人工验收的标 blocked，并登记到 backlog.md「待人工验收」。 -->
+<!-- 取得证据就写一行，不等任务结束；一条 AC 至多一行。status：passed / failed / blocked / skipped；非 passed 写原因；写库任务写清理方式。最终审查那行的备注写明"新会话 / 独立 Subagent / 同会话（原因）"。需要用户人工验收的标 blocked，并登记到 backlog.md「待人工验收」。 -->
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
