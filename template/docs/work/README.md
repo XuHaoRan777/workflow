@@ -6,7 +6,7 @@
 docs/work/<WORK_ID_PREFIX>-NNN-slug/
   spec.md      # 目标、非目标、验收标准、涉及的当前事实、依赖、批准记录
   plan.md      # 状态、任务表、证据、决策与偏差
-  evidence/    # 可选，截图与日志
+  evidence/    # 方式 B 取证时的本地截图与日志，不入库，归档前删除
 ```
 
 不需要 README。规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 节，模板见 [`_template/`](_template/)。编号取现有最大号加一。

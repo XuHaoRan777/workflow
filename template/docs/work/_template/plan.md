@@ -22,7 +22,7 @@
 
 ## 证据
 
-<!-- 取得证据就写一行，不等任务结束；一条 AC 至多一行。status：passed / failed / blocked / skipped；非 passed 写原因；写库任务写清理方式。最终审查那行的备注写明"新会话 / 独立 Subagent / 同会话（原因）"。需要用户人工验收的标 blocked，并登记到 backlog.md「待人工验收」。 -->
+<!-- 取得证据就写一行，不等任务结束；一条 AC 至多一行。status：passed / failed / blocked / skipped；非 passed 写原因；写库任务写清理方式；截图证据在备注写下看到的路由、文案或样式值。artifact 用代码格式写路径，不写成链接：`evidence/` 不入库，归档前删除。最终审查那行的备注写明"新会话 / 独立 Subagent / 同会话（原因）"。需要用户人工验收的标 blocked，并登记到 backlog.md「待人工验收」。 -->
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
