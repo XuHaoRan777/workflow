@@ -13,7 +13,7 @@
 
 | 范围 | 命令 |
 | --- | --- |
-| 文档 | `<DOC_VALIDATION_COMMAND>`；归档前 `--archive-gate`；改校验器后 `python -m unittest scripts.tests.test_validate_docs` |
+| 文档 | `<DOC_VALIDATION_COMMAND>`；归档前 `--archive-gate`；改校验器、钩子或 `scripts/workflow.conf` 后 `python -m unittest discover -s scripts/tests -t .` |
 | 全量 | `<PROJECT_VERIFICATION>` |
 
 ## 已知偏差
