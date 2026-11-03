@@ -178,6 +178,22 @@ class ValidateDocsTests(unittest.TestCase):
         register_backlog(self.root, [(n[:6], n, "in_progress") for n in names])
         self.assertEqual(self.codes(), [])
 
+    def test_active_units_max_from_conf_raises_limit(self) -> None:
+        write_file(self.root, "scripts/workflow.conf", CONF + "active-units-max 4\n")
+        names = [f"EX-00{i}-unit{i}" for i in range(1, 5)]
+        for name in names:
+            create_work_unit(self.root, name)
+        register_backlog(self.root, [(n[:6], n, "in_progress") for n in names])
+        self.assertEqual(self.codes(), [])
+
+    def test_active_units_max_from_conf_still_caps(self) -> None:
+        write_file(self.root, "scripts/workflow.conf", CONF + "active-units-max 4\n")
+        names = [f"EX-00{i}-unit{i}" for i in range(1, 6)]
+        for name in names:
+            create_work_unit(self.root, name)
+        register_backlog(self.root, [(n[:6], n, "in_progress") for n in names])
+        self.assertIn("active-units", self.codes())
+
     # 5. 当前事实不指向工作单元
     def test_spec_linking_to_work_unit_is_reported(self) -> None:
         create_work_unit(self.root, work_status="verified", archive_status="archived")

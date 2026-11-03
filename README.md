@@ -1,6 +1,6 @@
 # AI 开发工作流模板
 
-单人 + Agent 开发的最小文档工作流。一份有字数上限的内核、三份到时机才读的步骤（审查、归档、收一下）、两种工作模式、两份工作单元模板、一个八项机械检查的校验器、一个 commit-msg 钩子；阈值和硬线路径在 `scripts/workflow.conf`。没有版本号、没有迁移指南、没有研究义务。
+单人 + Agent 开发的最小文档工作流。一份有字数上限的内核、四份到时机才读的步骤（审查、归档、收一下、并行组与自动接力）、两种工作模式、两份工作单元模板、一个八项机械检查的校验器、一个 commit-msg 钩子；阈值和硬线路径在 `scripts/workflow.conf`。没有版本号、没有迁移指南、没有研究义务。
 
 ## 复制进项目
 
@@ -8,7 +8,7 @@
 cp -r template/AGENTS.md template/CLAUDE.md template/docs template/scripts <你的项目>/
 ```
 
-然后替换 [`template/AGENTS.md`](template/AGENTS.md) 里的 8 个占位符：`<PROJECT_NAME>`、`<PROJECT_SUMMARY>`、`<WORK_ID_PREFIX>`、`<PROJECT_BOUNDARIES>`、`<STANDING_AUTHORIZATION>`、`<DOC_VALIDATION_COMMAND>`（默认 `python scripts/validate_docs.py`）、`<PROJECT_VERIFICATION>`、`<CODE_QUALITY>`；填 `docs/context/dev-environment.md`；从代码抽取 `docs/specs/` 各模块的当前事实；在 `docs/backlog.md` 列出上线所需能力；在 [`scripts/workflow.conf`](template/scripts/workflow.conf) 登记 `hardline` 路径（迁移目录、schema、认证与权限、资金模块），把 `kernel-max-chars` 改成填完占位符后的内核字数（向上取整到百位，此后只降不升）；装钩子：
+然后替换 [`template/AGENTS.md`](template/AGENTS.md) 里的 8 个占位符：`<PROJECT_NAME>`、`<PROJECT_SUMMARY>`、`<WORK_ID_PREFIX>`、`<PROJECT_BOUNDARIES>`、`<STANDING_AUTHORIZATION>`、`<DOC_VALIDATION_COMMAND>`（默认 `python scripts/validate_docs.py`）、`<PROJECT_VERIFICATION>`、`<CODE_QUALITY>`；填 `docs/context/dev-environment.md`；从代码抽取 `docs/specs/` 各模块的当前事实；在 `docs/backlog.md` 列出上线所需能力；在 [`scripts/workflow.conf`](template/scripts/workflow.conf) 登记 `hardline` 路径（迁移目录、schema、认证与权限、资金模块），`kernel-max-chars` 默认 8500，可以按项目收紧，调高由你决定；在 `docs/context/dev-environment.md` 写常驻进程的起停脚本用法；装钩子：
 
 ```bash
 git config core.hooksPath scripts/hooks
@@ -33,6 +33,9 @@ git config core.hooksPath scripts/hooks
 - B 验收单元按用户可观察的切片切任务，每个任务在任务内取自己那几条 AC 的证据，不设汇总验收任务。
 - 证据截图不入库：`evidence/` 只在 B 验收取证时本地留，归档前删除；证据行写清看到了什么，不链接图片。
 - 最终代码审查换上下文执行，按 `docs/howto/final-review.md` 逐项走完七个失败域。
+- 已批准 `spec.md` 有矛盾或要改，Agent 停下问，不自己"澄清"。
+- 常驻进程只经项目的起停脚本起停，环境变量写在脚本里，只停自己登记的进程。
+- 一串单元可以自动接力：做完打 tag、让出分支、开下一个，交接只靠分支和 tag，不依赖执行器。几条线同时做（并行组）试过三组，人工触点没低于串行，见 `docs/howto/parallel.md` 开头。
 - `docs/specs/` 是唯一的"现在是什么"：行为与不变量是权威，数据契约和代码路径标"归档时再生成"。
 - 归档单元是历史：`specs/`、`context/`、`adr/`、`pitfalls.md` 不链接它，新会话只在当前单元「依赖」列出或用户点名时读它。
 
@@ -40,7 +43,7 @@ git config core.hooksPath scripts/hooks
 
 ## 改规则的准入
 
-改本模板的唯一依据是失败记录，不是文献。先在 [`pitfalls.md`](pitfalls.md) 找到对应条目；没有就先记录失败，再改规则。改内核增了字，同一次改动里要有删减或移出；超了上限先删，不调高。
+改本模板的唯一依据是失败记录，不是文献。先在 [`pitfalls.md`](pitfalls.md) 找到对应条目；没有就先记录失败，再改规则。改内核增了字，同一次改动里要有删减或移出；超了上限先删，Agent 不自行调高（2026-11-03 用户把上限从 6,500 提到 8,500）。
 
 ## 目录
 
@@ -50,6 +53,6 @@ pitfalls.md      跨项目的工作流踩坑总账
 template/        复制到项目的内容
   AGENTS.md      内核
   CLAUDE.md      @AGENTS.md
-  docs/          index、backlog、testlog、pitfalls、specs/、adr/、context/、howto/（审查、归档、收一下）、work/
+  docs/          index、backlog、testlog、pitfalls、specs/、adr/、context/、howto/（审查、归档、收一下、并行与接力）、work/
   scripts/       validate_docs.py、workflow.conf、hooks/commit-msg、tests/
 ```
