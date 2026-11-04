@@ -236,3 +236,13 @@
 - 验证方式：新建工作树后直接跑格式检查为 0。
 - 失效条件：项目不在 Windows 上开发，或格式化不检查换行。
 - 首次记录：FloorWalk g01 2026-10-24。
+
+### 执行器的工作树不归档就一直留着，注销后目录里还剩被忽略的文件
+
+- 触发条件：并行组或接力用执行器的"新建工作树"开对话，收组后不归档对话；或只用 `git worktree remove` 注销。
+- 现象：2026-11-04 用户发现 `~/.codex/worktrees`（C 盘）下还留着 12 个目录，FloorWalk 的 git 登记早已清掉；errand 仍登记着 4 个 Codex 工作树。FloorWalk g02 收组时 `git worktree remove` 报"Directory not empty"，每个目录剩约 500 MB 的 `node_modules` 和 env 副本。
+- 根因：Codex 只在归档对话或超过保留数（默认 15）时删工作树，固定或进行中的对话不删；Claude 桌面版归档会话时删，但有未提交改动的留下。`git worktree remove` 只删被跟踪的文件。两边的工作树位置都只能全局设置（Codex「Settings > Worktrees > Worktree root」，Claude「Settings → Claude Code」，默认 `<repo>/.claude/worktrees`），不能按项目配。
+- 规避方式：收组第一步是归档本组全部线上对话，让执行器自己删；再 `git worktree list` 与 `prune` 核对，目录里只剩被忽略文件的才手动删。项目 `.gitignore` 加 `.claude/worktrees/`，否则工作树建在项目内时主目录 `git status` 不干净、归档门一直报。执行器的工作树根放在非系统盘。
+- 验证方式：收组后 `git worktree list` 只剩主目录，执行器的工作树根下没有本组目录。
+- 失效条件：执行器提供按项目的工作树位置并在会话结束时自动清理。
+- 首次记录：FloorWalk g02 2026-10-29；用户 2026-11-04 发现残留。

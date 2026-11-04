@@ -8,6 +8,8 @@
 cp -r template/AGENTS.md template/CLAUDE.md template/docs template/scripts <你的项目>/
 ```
 
+项目已有 `.gitattributes`、`.gitignore` 时合并而不是覆盖：`.gitattributes` 要有 `* text=auto eol=lf`（模板里那份）；`.gitignore` 要有 `.claude/worktrees/`（执行器把工作树建在项目内时）和起停脚本的 PID/日志目录。
+
 然后替换 [`template/AGENTS.md`](template/AGENTS.md) 里的 8 个占位符：`<PROJECT_NAME>`、`<PROJECT_SUMMARY>`、`<WORK_ID_PREFIX>`、`<PROJECT_BOUNDARIES>`、`<STANDING_AUTHORIZATION>`、`<DOC_VALIDATION_COMMAND>`（默认 `python scripts/validate_docs.py`）、`<PROJECT_VERIFICATION>`、`<CODE_QUALITY>`；填 `docs/context/dev-environment.md`；从代码抽取 `docs/specs/` 各模块的当前事实；在 `docs/backlog.md` 列出上线所需能力；在 [`scripts/workflow.conf`](template/scripts/workflow.conf) 登记 `hardline` 路径（迁移目录、schema、认证与权限、资金模块），`kernel-max-chars` 默认 8500，可以按项目收紧，调高由你决定；在 `docs/context/dev-environment.md` 写常驻进程的起停脚本用法；装钩子：
 
 ```bash
