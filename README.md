@@ -1,6 +1,6 @@
 # AI 开发工作流模板
 
-单人 + Agent 开发的最小文档工作流。一份有字数上限的内核、四份到时机才读的步骤（审查、归档、收一下、并行组与自动接力）、两种工作模式、两份工作单元模板、一个八项机械检查的校验器、一个 commit-msg 钩子；阈值和硬线路径在 `scripts/workflow.conf`。没有版本号、没有迁移指南、没有研究义务。
+单人 + Agent 开发的最小文档工作流。一份有字数上限的内核、五份到时机才读的步骤（审查、归档、收一下、自动接力、并行组）、两种工作模式、两份工作单元模板、一个机械检查的校验器、一个 commit-msg 钩子；阈值和硬线路径在 `scripts/workflow.conf`。没有版本号、没有迁移指南、没有研究义务。
 
 ## 复制进项目
 
@@ -37,7 +37,8 @@ git config core.hooksPath scripts/hooks
 - 最终代码审查换上下文执行，按 `docs/howto/final-review.md` 逐项走完七个失败域。
 - 已批准 `spec.md` 有矛盾或要改，Agent 停下问，不自己"澄清"。
 - 常驻进程只经项目的起停脚本起停，环境变量写在脚本里，只停自己登记的进程。
-- 一串单元可以自动接力：做完打 tag、让出分支、开下一个，交接只靠分支和 tag，不依赖执行器。几条线同时做（并行组）试过三组，人工触点没低于串行，见 `docs/howto/parallel.md` 开头。
+- 一串单元可以自动接力：在主目录串行做，前一个 `verified` 后开下一个会话，交接只靠提交和 `plan.md`。先按 AC 定验收方式再排线，方式 A 只在线尾，人工项不挪进别的单元（`docs/howto/relay.md`）。几条线同时做（并行组）试过三组，人工触点没低于串行，见 `docs/howto/parallel.md` 开头。
+- 配置键的属性写在各端 `.env.example` 的注释里，`dev-environment.md`「配置」只写哪一层、谁加载；校验器对账模板键与代码引用。Agent 不碰 `.env*`，查缺键只用 `--env-keys`。
 - `docs/specs/` 是唯一的"现在是什么"：行为与不变量是权威，数据契约和代码路径标"归档时再生成"。
 - 归档单元是历史：`specs/`、`context/`、`adr/`、`pitfalls.md` 不链接它，新会话只在当前单元「依赖」列出或用户点名时读它。
 
@@ -55,6 +56,6 @@ pitfalls.md      跨项目的工作流踩坑总账
 template/        复制到项目的内容
   AGENTS.md      内核
   CLAUDE.md      @AGENTS.md
-  docs/          index、backlog、testlog、pitfalls、specs/、adr/、context/、howto/（审查、归档、收一下、并行与接力）、work/
+  docs/          index、backlog、testlog、pitfalls、specs/、adr/、context/、howto/（审查、归档、收一下、接力、并行）、work/
   scripts/       validate_docs.py、workflow.conf、hooks/commit-msg、tests/
 ```
