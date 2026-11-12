@@ -53,6 +53,7 @@ git config core.hooksPath scripts/hooks
 ```text
 README.md        本文件
 pitfalls.md      跨项目的工作流踩坑总账
+intake/          立项工具：开工前把规则、共享模型、单元和线定完，出包成一个填好的项目目录（见 intake/README.md）
 template/        复制到项目的内容
   AGENTS.md      内核
   CLAUDE.md      @AGENTS.md
