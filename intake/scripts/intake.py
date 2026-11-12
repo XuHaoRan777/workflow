@@ -1365,7 +1365,8 @@ def kickoff_text(project: Project, today: str) -> str:
             "用到的接口补进 docs/context/api-<模块>.md；要新增表字段、枚举值或错误码的，写进对应的验收标准。",
             "4. 写完后，每个单元派一个没看过本对话的子 Agent 预演：只读这个单元的 spec.md、plan.md 和 docs/context/、docs/specs/，"
             "列出“开工后必须问人的问题”。不是 0 就改到 0，要我定的来问我。",
-            "5. 全部为 0 后，把单元登记到 Backlog，列给我批准；够条件的按 docs/howto/relay.md 排成接力线。",
+            "5. 全部为 0 后，把单元登记到 Backlog；够条件的按 docs/howto/relay.md 排成接力线。"
+            "然后按 docs/howto/open-unit.md 第 3～5 步：摆给我审，我批准后记批准，给我开工提示词。",
             "```",
         ]
     out += [
@@ -1455,6 +1456,10 @@ def pack(project: Project, template: Path, today: str) -> int:
         extra.append(f"active-units-max {len(project.specs)}")
     extra.append(f"cross-unit-ac-since {today}")
     conf.write_text(read(conf).rstrip("\n") + "\n" + "\n".join(extra) + "\n", encoding="utf-8", newline="\n")
+
+    commit = git(["rev-parse", "HEAD"], template)
+    if commit:
+        (target / "scripts" / "template-version").write_text(commit + "\n", encoding="utf-8", newline="\n")
 
     ignore = target / ".gitignore"
     if not ignore.exists():

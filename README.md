@@ -1,6 +1,6 @@
 # AI 开发工作流模板
 
-单人 + Agent 开发的最小文档工作流。一份有字数上限的内核、五份到时机才读的步骤（审查、归档、收一下、自动接力、并行组）、两种工作模式、两份工作单元模板、一个机械检查的校验器、一个 commit-msg 钩子；阈值和硬线路径在 `scripts/workflow.conf`。没有版本号、没有迁移指南、没有研究义务。
+单人 + Agent 开发的最小文档工作流。一份有字数上限的内核、六份到时机才读的步骤（开单元、审查、归档、收一下、自动接力、并行组）、两种工作模式、两份工作单元模板、一个机械检查的校验器、一个跑机器门并留记录的脚本、两个提交钩子；阈值、硬线路径和机器门命令在 `scripts/workflow.conf`。没有协议版本、没有迁移指南、没有研究义务；项目只记一个模板提交号，供 `sync.py` 同步用。
 
 ## 复制进项目
 
@@ -10,11 +10,32 @@ cp -r template/AGENTS.md template/CLAUDE.md template/docs template/scripts <你�
 
 项目已有 `.gitattributes`、`.gitignore` 时合并而不是覆盖：`.gitattributes` 要有 `* text=auto eol=lf`（模板里那份）；`.gitignore` 要有 `.claude/worktrees/`（执行器把工作树建在项目内时）和起停脚本的 PID/日志目录。
 
-然后替换 [`template/AGENTS.md`](template/AGENTS.md) 里的 8 个占位符：`<PROJECT_NAME>`、`<PROJECT_SUMMARY>`、`<WORK_ID_PREFIX>`、`<PROJECT_BOUNDARIES>`、`<STANDING_AUTHORIZATION>`、`<DOC_VALIDATION_COMMAND>`（默认 `python scripts/validate_docs.py`）、`<PROJECT_VERIFICATION>`、`<CODE_QUALITY>`；填 `docs/context/dev-environment.md`；从代码抽取 `docs/specs/` 各模块的当前事实；在 `docs/backlog.md` 列出上线所需能力；在 [`scripts/workflow.conf`](template/scripts/workflow.conf) 登记 `hardline` 路径（迁移目录、schema、认证与权限、资金模块），`kernel-max-chars` 默认 8500，可以按项目收紧，调高由你决定；在 `docs/context/dev-environment.md` 写常驻进程的起停脚本用法；装钩子：
+然后：
+
+1. 填占位符。内核 [`template/AGENTS.md`](template/AGENTS.md) 的只在标题行（`<PROJECT_NAME>`）和第 14 节（`<PROJECT_SUMMARY>`、`<WORK_ID_PREFIX>`、`<DOC_VALIDATION_COMMAND>`，默认 `python scripts/validate_docs.py`、`<PROJECT_VERIFICATION>`、`<PROJECT_BOUNDARIES>`、`<STANDING_AUTHORIZATION>`、`<CODE_QUALITY>`）；`docs/` 里 backlog、testlog、index、pitfalls、adr、dev-environment 几份的标题和命令也有 `<PROJECT_NAME>`、`<DOC_VALIDATION_COMMAND>`、`<WORK_ID_PREFIX>`，全仓库替换一遍。第 14 节以上不要改，那是和模板逐字一致的部分。
+2. 填 `docs/context/dev-environment.md`（含常驻进程的起停脚本用法）；从代码抽取 `docs/specs/` 各模块的当前事实；在 `docs/backlog.md` 列出上线所需能力。
+3. 在 [`scripts/workflow.conf`](template/scripts/workflow.conf) 登记 `hardline` 路径（迁移目录、schema、认证与权限、资金模块）和机器门（`gate <名字> <命令>`：类型检查、各端测试、构建）；`kernel-max-chars` 默认 8500，可以按项目收紧，调高由你决定。
+4. 记下模板提交号，装钩子：
+
+```bash
+git -C <本仓库> rev-parse HEAD > <你的项目>/scripts/template-version
+```
 
 ```bash
 git config core.hooksPath scripts/hooks
 ```
+
+用 [`intake/`](intake/README.md) 出包的项目，这四步由出包脚本做完。
+
+## 同步模板的更新
+
+```bash
+python sync.py <项目路径>
+```
+
+默认只预览，加 `--apply` 才写。归模板的文件（内核第 14 节以上、`CLAUDE.md`、`docs/howto/` 的步骤、单元模板、`scripts/` 下的脚本、钩子和测试）按项目里 `scripts/template-version` 记的提交三方比对：项目没改过的换成新版，项目改过的列出来不动，看过差异后用 `--take <路径>` 指定覆盖。内核标题行和第 14 节、`workflow.conf`、`docs/` 里其余文件归项目，不碰。同步的是模板已提交的版本。
+
+还没有 `template-version` 的老项目第一次同步：用 `--base <模板提交>` 给出它上次对齐的模板提交；内核要先手工把项目内容（摘要、前缀、命令、边界、常设授权、机器门、代码规范）搬进第 14 节，再 `--take AGENTS.md`。在项目里改了归模板的文件，说明模板该改：抽回本仓库，不要留在项目里。
 
 ## 两种工作模式
 
@@ -27,11 +48,14 @@ git config core.hooksPath scripts/hooks
 
 - 内核有字数上限（校验器 `kernel-size`），只写每个会话都要遵守的；审查、归档、收一下的步骤在 `docs/howto/`，到时机才读。
 - 每条 AC 标 `用户要求` 或 `建议采纳`，建议用两栏格式呈现并写明"不加会怎样"。
+- 开单元有固定出口（`docs/howto/open-unit.md`）：摆给用户审，在编排会话记批准，开工提示词由校验器 `--kickoff` 生成、只有一句，单元没准备好就不输出；规则和讨论内容不进提示词。
 - 新增表、列、字段、配置项必须指向一条已存在的 AC，指不出的不实现。
 - 认证、支付、权限、外部回调的失败与越权路径逐条写进 AC，由 Agent 用仓库内测试取证，方式 A 也一样；人只验真钱、真机、真回调。
 - 方式 A 交接只写两行：和讨论时不一样的、需要你测的；不写逐条验收脚本。
 - 交付后、归档前的反馈记在单元 `plan.md`「回修」，提交带单元号，不进 testlog；带 `硬线：` 行的回修提交归档前补审。
 - 钩子按路径认硬线：改到 `workflow.conf` 登记的路径，不论哪种模式，提交信息都要有一行 `硬线：<动了什么>`。
+- 改了代码的提交要有归属，提交时由钩子查：单元号、`Mode: fix` 或 `Unit: none`；只有一个单元在做时自动补。归档时按单元号取提交，不再逐个问"这个归谁"。
+- 机器门的命令登记在 `workflow.conf`，只经 `scripts/gate.py` 跑，结果由它记录；归档门要求当前代码有一次全绿。红门要么修，要么由用户登记成已知红门，不靠"既有错误"放行。
 - B 验收单元按用户可观察的切片切任务，每个任务在任务内取自己那几条 AC 的证据，不设汇总验收任务。
 - 证据截图不入库：`evidence/` 只在 B 验收取证时本地留，归档前删除；证据行写清看到了什么，不链接图片。
 - 最终代码审查换上下文执行，按 `docs/howto/final-review.md` 逐项走完七个失败域。
@@ -53,10 +77,11 @@ git config core.hooksPath scripts/hooks
 ```text
 README.md        本文件
 pitfalls.md      跨项目的工作流踩坑总账
+sync.py          把模板更新同步进项目（tests/ 是它的测试：python -m unittest discover -s tests）
 intake/          立项工具：开工前把规则、共享模型、单元和线定完，出包成一个填好的项目目录（见 intake/README.md）
 template/        复制到项目的内容
-  AGENTS.md      内核
+  AGENTS.md      内核；标题行和第 14 节归项目，其余各节所有项目逐字相同
   CLAUDE.md      @AGENTS.md
-  docs/          index、backlog、testlog、pitfalls、specs/、adr/、context/、howto/（审查、归档、收一下、接力、并行）、work/
-  scripts/       validate_docs.py、workflow.conf、hooks/commit-msg、tests/
+  docs/          index、backlog、testlog、pitfalls、specs/、adr/、context/、howto/（开单元、审查、归档、收一下、接力、并行）、work/
+  scripts/       validate_docs.py、gate.py、workflow.conf、hooks/（commit-msg、prepare-commit-msg）、tests/
 ```

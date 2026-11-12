@@ -29,8 +29,9 @@
 
 | 范围 | 命令 |
 | --- | --- |
-| 文档 | `<DOC_VALIDATION_COMMAND>`；归档前 `--archive-gate`；改校验器、钩子或 `scripts/workflow.conf` 后 `python -m unittest discover -s scripts/tests -t .` |
-| 全量 | `<PROJECT_VERIFICATION>` |
+| 文档 | `<DOC_VALIDATION_COMMAND>`；归档前 `--archive-gate`；改校验器、钩子或 `scripts/workflow.conf` 后 `python -m unittest discover -s scripts/tests -t scripts` |
+| 机器门 | `python scripts/gate.py [名字…]`，`--status` 只看记录；命令登记在 `scripts/workflow.conf` 的 `gate` 行，下面写每个门查什么、哪类改动要跑 |
+| 全量 | `python scripts/gate.py` |
 
 ## 已知偏差
 

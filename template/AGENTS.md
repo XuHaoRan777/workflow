@@ -4,9 +4,7 @@
 
 ## 1. 入口与会话
 
-<PROJECT_SUMMARY>
-
-新会话只读三样：本文件；目标工作单元的 `spec.md`、`plan.md` 及其「涉及的当前事实」列出的 `docs/specs/` 小节（修正模式改读 [`docs/testlog.md`](docs/testlog.md) 中仍为 `待同步|待审查` 的行）；然后跑 `<DOC_VALIDATION_COMMAND>` 和 `git status --short`。目标单元由用户指定，未指定时查 [`docs/backlog.md`](docs/backlog.md)「当前工作」。其余按需：[`docs/specs/README.md`](docs/specs/README.md) 定位模块时读；[`docs/pitfalls.md`](docs/pitfalls.md) 动手前按触发条件 grep，不通读；`backlog.md` 开单、归档、问进度时读。已归档单元是历史，只在当前 `spec.md`「依赖」列出或用户点名时读，不作为事实来源。
+项目概况、单元前缀、命令、授权等项目内容都在第 14 节。新会话只读三样：本文件；目标工作单元的 `spec.md`、`plan.md` 及其「涉及的当前事实」列出的 `docs/specs/` 小节（修正模式改读 [`docs/testlog.md`](docs/testlog.md) 中仍为 `待同步|待审查` 的行）；然后跑文档校验和 `git status --short`。目标单元由用户指定，未指定时查 [`docs/backlog.md`](docs/backlog.md)「当前工作」。其余按需：[`docs/specs/README.md`](docs/specs/README.md) 定位模块时读；[`docs/pitfalls.md`](docs/pitfalls.md) 动手前按触发条件 grep，不通读；`backlog.md` 开单、归档、问进度时读。已归档单元是历史，只在当前 `spec.md`「依赖」列出或用户点名时读，不作为事实来源。
 
 一个工作单元或一轮修正占一个会话：从 `plan.md` 当前状态连续推进到 `verified`/可归档，中途不换会话、不逐任务请示；下一个单元在新会话开始。上下文压缩不是会话边界，运行时要求写交接摘要（checkpoint）也不是用户要求暂停，摘要里照实写"上下文压缩"。压缩后不重跑上面的启动链（本文件仍在上下文里），只读 `plan.md`「当前状态」（修正模式读 `testlog.md`）和当前任务要用的文件，从当前任务接着推进。
 
@@ -23,7 +21,9 @@
 | 建设 | 用户说开单元，或讨论新能力 | 新能力、改 schema、改支付/权限/认证语义、跨前后端的新流程 | 批准 `spec.md` 时定 `A 人工验收` 或 `B Agent 验收`，默认见 spec 模板 |
 | 修正 | 用户说"进入修正"，或会话第一句就是改动清单 | 真机测试中发现的问题与体验调整 | 恒为 A：用户在场当场看 |
 
-方式 A：Agent 跑机器门、第 14 节失败路径的测试和代码审查，其余行为交给用户；用户一句"没问题"即 `verified`，当场 Promote 与归档，不攒批、不设集中验收单元。方式 B：Agent 验到 AC 全绿再审查归档。交接与回修见第 10 节。
+认证、支付、权限和外部回调的失败与越权路径必须在 `spec.md` 的 AC 里逐条列出（下称失败路径 AC），由 Agent 用仓库内测试取证，方式 A 也一样，不以类型检查或构建代替。
+
+方式 A：Agent 跑机器门、失败路径 AC 的测试和代码审查，其余行为交给用户；用户一句"没问题"即 `verified`，当场 Promote 与归档，不攒批、不设集中验收单元。方式 B：Agent 验到 AC 全绿再审查归档。交接与回修见第 10 节。
 
 ### 修正模式
 
@@ -34,26 +34,21 @@
 
 ## 4. 确认边界与常设授权
 
-建设模式必须先说明并等待确认：创建新 `<WORK_ID_PREFIX>-*`；改变已批准规格未列出的产品行为、对外 API 语义、认证/权限/资金语义、外部服务、数据用途、部署拓扑或验收标准。修正模式下这些由第 3 节硬线替代。两种模式都必须确认：生产操作、真实凭据轮换、向未授权接收方发送真实数据。项目额外边界：<PROJECT_BOUNDARIES>
-
-**常设授权**（写明确认日期，改变时更新本段）：<STANDING_AUTHORIZATION>
+建设模式必须先说明并等待确认：创建新工作单元；改变已批准规格未列出的产品行为、对外 API 语义、认证/权限/资金语义、外部服务、数据用途、部署拓扑或验收标准。修正模式下这些由第 3 节硬线替代。两种模式都必须确认：生产操作、真实凭据轮换、向未授权接收方发送真实数据。项目额外的确认边界和常设授权写在第 14 节，授权写明确认日期，改变时更新。
 
 范围内的死链、配置错、陈旧构建产物、缺 import、测试污染、小幅重构直接修，`plan.md` 或 `testlog.md` 写一行，不停不问不开新单元。
 
 ## 5. 讨论阶段
 
-讨论设计是建设模式唯一可以提用户没要求的功能点、字段和约束的阶段；`spec.md` 写定后不再加，实现阶段更不加。建议分两栏呈现：
-
-```text
-你要求的（进入 spec.md）：<逐条复述>
-我建议补充的（默认不做，逐条采纳）：<建议> — 不加会怎样：<具体后果；"更严谨""便于扩展"不算后果>
-```
+讨论设计是建设模式唯一可以提用户没要求的功能点、字段和约束的阶段；`spec.md` 写定后不再加，实现阶段更不加。建议分两栏呈现，每条写明不加会怎样；格式和之后的摆给用户审、记批准、给开工提示词，见 [`docs/howto/open-unit.md`](docs/howto/open-unit.md)。
 
 沉默和"你看着办"都不算采纳。被驳回的不重提、不换说法、不在实现阶段以"细节"名义加回。不确定用户要不要时，问一个问题，不提一条建议。每条 AC 标 `用户要求` 或 `建议采纳`。修正模式中用户当场做的产品决定直接执行，记入 `testlog.md`，Promote 时进 `specs/` 或 `adr/`，不回头补讨论。
 
 ## 6. 工作单元与任务
 
-一个工作单元 = 一个用户能观察到的交付目标，判断标准是"做完后用户能多做什么"；可跨前后端，但只解决一件事。目录 `docs/work/<WORK_ID_PREFIX>-NNN-slug/` 只有 `spec.md` 和 `plan.md`，模板见 [`docs/work/_template/`](docs/work/_template/)。「涉及的当前事实」必须列出本单元会改动的 `docs/specs/` 小节，它决定新会话读哪几份规格、收尾时改哪里。「依赖」只写单元 ID 和要消费的路径，单元之间不引用内容（校验器 `cross-unit-ac`），不设"集中验收""汇总"类单元；同时 `active` 的单元数有上限（校验器 `active-units`）。本单元的提交信息都带单元号。
+一个工作单元 = 一个用户能观察到的交付目标，判断标准是"做完后用户能多做什么"；可跨前后端，但只解决一件事。目录 `docs/work/<前缀>-NNN-slug/` 只有 `spec.md` 和 `plan.md`，模板见 [`docs/work/_template/`](docs/work/_template/)。「涉及的当前事实」必须列出本单元会改动的 `docs/specs/` 小节，它决定新会话读哪几份规格、收尾时改哪里。「依赖」只写单元 ID 和要消费的路径，单元之间不引用内容（校验器 `cross-unit-ac`），不设"集中验收""汇总"类单元；同时 `active` 的单元数有上限（校验器 `active-units`）。一串单元自动衔接见 [`docs/howto/relay.md`](docs/howto/relay.md)，几条线同时做见 [`docs/howto/parallel.md`](docs/howto/parallel.md)。
+
+改了代码的提交要有归属（钩子检查）：本单元的带单元号，修正模式带 `Mode: fix`，都不归的写一行 `Unit: none`；只有一个单元在做又没写时，钩子自动补 `Unit: <单元号>`。
 
 状态：`spec.md` `draft|approved`，批准前不写代码；`plan.md` 工作单元 `draft|approved|in_progress|blocked|verified|descoped`，归档 `active|archived`（只配 `verified|descoped`）；任务 `pending|in_progress|blocked|done`。Backlog 只列 `active` 单元，状态与 `plan.md` 一致。
 
@@ -61,7 +56,7 @@
 
 ## 7. 执行 Loop 与停止条件
 
-一次只推进一个任务：选依赖满足的 `pending` 任务标 `in_progress`，实施、验证，在证据表加一行，标 `done|blocked`，自动推进下一个直到审查和归档完成。证据行写 `status`、`command`、`artifact`、备注：非 `passed` 写原因，写库任务写清理方式，截图证据写看到的路由、文案或样式值，`artifact` 用代码格式写路径、不写成链接。任务级跑机器门（受影响模块测试、构建、类型检查、边界检查），并取本任务交付 AC 中归 Agent 的证据（方式 B 全部，方式 A 第 14 节失败路径）；后面的改动影响已取证的 AC 时只重取那几条。不安排任务级复审。
+一次只推进一个任务：选依赖满足的 `pending` 任务标 `in_progress`，实施、验证，在证据表加一行，标 `done|blocked`，自动推进下一个直到审查和归档完成。证据行写 `status`、`command`、`artifact`、备注：非 `passed` 写原因，写库任务写清理方式，截图证据写看到的路由、文案或样式值，`artifact` 用代码格式写路径、不写成链接。任务级跑受影响模块的机器门，并取本任务交付 AC 中归 Agent 的证据（方式 B 全部，方式 A 失败路径 AC）；机器门只经 `python scripts/gate.py [名字…]` 跑并由它记录，证据行照它的输出写，红门不靠"既有错误"放行；后面的改动影响已取证的 AC 时只重取那几条。不安排任务级复审。
 
 `plan.md` 随证据写，不攒到任务结束或压缩前。新会话以 `spec.md`、`plan.md` 为准继续，不重新讨论已记录的批准。验证失败记录现象、根因假设和下一次实验，不机械重试。
 
@@ -83,10 +78,10 @@ Subagent 只做当前任务内的调查、审查或局部实现：未说明写�
 - 只用仓库内测试设施，不自建实例、临时脚本或临时目录；表达不了的登记「待人工验收」，不造脚手架。
 - 不做反向验证、变异测试、"故意改坏看会不会红"，除非交付目标就是测试门禁本身。
 - 失败路径只测 AC 写明的；没写的在讨论阶段提，不在验证阶段补。
-- 修复循环内只跑类型检查和被改文件对应的那一个测试文件，不截图；全量套件、构建、审查在单元结束时各一次。截图只作方式 B 某条 AC 的证据，取证时截，存本单元 `evidence/`。
+- 修复循环内只跑类型检查和被改文件对应的那一个测试文件，不截图；全量机器门和审查在单元结束时各一次，之后代码又改过的（修 finding、回修）归档前再跑一次全量机器门，归档门核对记录。截图只作方式 B 某条 AC 的证据，取证时截，存本单元 `evidence/`。
 - 同一条 AC 两次修复仍不通过，停下报告，不做第三次。
 
-方式 A 交接：机器门和第 14 节测试过后，在 `plan.md`「交接」写两行——「和讨论时不一样的：…」「需要你测的：…」（讨论时的功能点之外，只列机器验不了的，如真钱、真机、真回调）；人工那行证据标 `blocked`、登记 Backlog「待人工验收」，提交推送照常，转做不依赖它的任务；用户确认后改 `passed`，当场 Promote 与归档。方式 B：AC 全绿后审查、归档。
+方式 A 交接：机器门和失败路径 AC 的测试过后，在 `plan.md`「交接」写两行——「和讨论时不一样的：…」「需要你测的：…」（讨论时的功能点之外，只列机器验不了的，如真钱、真机、真回调）；人工那行证据标 `blocked`、登记 Backlog「待人工验收」，提交推送照常，转做不依赖它的任务；用户确认后改 `passed`，当场 Promote 与归档。方式 B：AC 全绿后审查、归档。
 
 回修：单元归档前，用户对它的反馈都算本单元回修，按修正模式的速度做（命中硬线同样停一次），不加任务、不重跑审查、不进 testlog、不写 `Mode: fix`；每条在 `plan.md`「回修」记一行（改到 AC 的写用户原话），影响已取证的 AC 时重取那几条。带 `硬线：` 的回修提交，归档前合起来按 `final-review.md` 补审一次。归档后的反馈进修正模式。
 
@@ -96,29 +91,35 @@ Subagent 只做当前任务内的调查、审查或局部实现：未说明写�
 
 ## 12. 安全与资源底线
 
-- 不读取 `.env*` 文件内容，也不用 grep 等工具碰它；键在不在只用 `<DOC_VALIDATION_COMMAND> --env-keys` 查，需要配置项时只引用变量名。不泄露、复制或写入凭据、Cookie、私钥；示例只用完整占位符 `<secret>`、`${VAR}`、`[REDACTED]`。
+- 不读取 `.env*` 文件内容，也不用 grep 等工具碰它；键在不在只用文档校验的 `--env-keys` 查，需要配置项时只引用变量名。不泄露、复制或写入凭据、Cookie、私钥；示例只用完整占位符 `<secret>`、`${VAR}`、`[REDACTED]`。
 - 数据库结构变化使用版本化前向迁移，不改写已有迁移，不建临时库或 Schema。写库的任务 `done` 前清理本任务测试数据，优先事务回滚。
 - 提交、推送、发布、生产操作是不同授权。禁止 `git reset --hard`、`git checkout --` 等破坏性命令回退用户修改。
-- 常驻进程只经项目的起停脚本起停；容器、端口先查归属，任务结束清理本任务资源。
+- 常驻进程只经项目的起停脚本起停；容器、端口先查归属，任务结束清理本任务资源。环境、端口、配置键的加载方式见 [`docs/context/dev-environment.md`](docs/context/dev-environment.md)。
 
 ## 13. 文档职责
 
-- `AGENTS.md`：本内核，字数上限写在 `scripts/workflow.conf`（校验器 `kernel-size`），超了先删或移出，Agent 不自行调高上限；`CLAUDE.md` 只含 `@AGENTS.md`。
+- `AGENTS.md`：本内核，字数上限写在 `scripts/workflow.conf`（校验器 `kernel-size`），超了先删或移出，Agent 不自行调高上限；`CLAUDE.md` 只含 `@AGENTS.md`。标题行和第 14 节归项目，其余各节与模板逐字一致，要改先改模板。
 - `docs/specs/`：唯一的"现在是什么"。行为与不变量是权威；「数据契约」和代码路径标「归档时再生成」。修订记录只记用户或调用方可观察的行为变化，是历史变更的唯一位置，其余历史在 `git log`。
 - `docs/testlog.md`：修正模式的缓冲，只存上次"收一下"以来的改动；是 Promote 的输入，不是事实来源，也不是历史。
 - `docs/work/<id>/`：快照，只记目标、任务、证据、交接、回修、决策，不承载业务描述；归档后只读。`evidence/` 不入库。
-- `docs/context/` 长期基线；`docs/adr/` 为什么这样决定；`docs/pitfalls.md` 已证实仍适用的坑；`docs/howto/` 按时机执行的步骤与项目专属操作；`docs/index.md` 给人看，Agent 不必读。
+- `docs/context/` 长期基线；`docs/adr/` 为什么这样决定；`docs/pitfalls.md` 已证实仍适用的坑；`docs/howto/` 按时机执行的步骤与项目专属操作。
 - 项目文档只写 `docs/`，跨文档只链接不复制。
 
 ## 14. 项目专属
 
+本节和标题行归项目，模板同步不覆盖；以上各节不写项目内容。
+
+<PROJECT_SUMMARY>
+
+- 单元前缀：`<WORK_ID_PREFIX>`
+- 文档校验：`<DOC_VALIDATION_COMMAND>`
+- 机器门（哪类改动跑哪几个；命令登记在 `scripts/workflow.conf` 的 `gate` 行）：<PROJECT_VERIFICATION>
+- 额外的确认边界：<PROJECT_BOUNDARIES>
+- 常设授权：<STANDING_AUTHORIZATION>
+- 代码规范：<CODE_QUALITY>
+
+项目专属操作，到时机才读：
+
 | 触发 | 读 |
 | --- | --- |
 | <触发条件> | [`docs/howto/<步骤>.md`](docs/howto/) |
-| 单元带「接力」，或批准一条接力线 | [`docs/howto/relay.md`](docs/howto/relay.md) |
-| 单元带「并行组」，或开、并、收一组 | [`docs/howto/parallel.md`](docs/howto/parallel.md) |
-| 环境、端口、配置键、验证命令 | [`docs/context/dev-environment.md`](docs/context/dev-environment.md) |
-
-机器门按受影响模块：<PROJECT_VERIFICATION>。认证、支付、权限和外部回调的失败与越权路径必须在 `spec.md` 的 AC 里逐条列出，由 Agent 用仓库内测试取证（方式 A 也一样），不以类型检查或构建代替；验证只覆盖列出的。
-
-代码规范：<CODE_QUALITY>
