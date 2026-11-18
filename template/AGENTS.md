@@ -94,7 +94,7 @@ Subagent 只做当前任务内的调查、审查或局部实现：未说明写�
 - 不读取 `.env*` 文件内容，也不用 grep 等工具碰它；键在不在只用文档校验的 `--env-keys` 查，需要配置项时只引用变量名。不泄露、复制或写入凭据、Cookie、私钥；示例只用完整占位符 `<secret>`、`${VAR}`、`[REDACTED]`。
 - 数据库结构变化使用版本化前向迁移，不改写已有迁移，不建临时库或 Schema。写库的任务 `done` 前清理本任务测试数据，优先事务回滚。
 - 提交、推送、发布、生产操作是不同授权。禁止 `git reset --hard`、`git checkout --` 等破坏性命令回退用户修改。
-- 常驻进程只经项目的起停脚本起停；容器、端口先查归属，任务结束清理本任务资源。环境、端口、配置键的加载方式见 [`docs/context/dev-environment.md`](docs/context/dev-environment.md)。
+- 常驻进程只经项目的起停脚本起停；容器、端口先查归属，任务结束清理本任务的临时资源。开发期进程在收尾时停（归档第 7 步、"收一下"第 5 步），交付验收前不停。环境、端口、配置键的加载方式见 [`docs/context/dev-environment.md`](docs/context/dev-environment.md)。
 
 ## 13. 文档职责
 
