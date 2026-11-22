@@ -6,9 +6,10 @@
 退出码 0 算过；整行余下的部分都是命令，不能带行尾注释。输出写进日志文件，失败时只打印末尾，
 不把整份输出灌进对话。
 
-记录放在 git 目录里（不入库），按「代码指纹」存：指纹是 HEAD 里 `docs/`、`*.md` 和
-`scripts/workflow.conf` 之外所有受跟踪文件的内容摘要，所以只改文档的提交（归档提交）不让记录失效，
-改代码的提交会。代码有未提交改动时跑的结果照样报，但不计入归档门。
+记录放在 git 目录里（不入库），按「代码指纹」存：指纹是工作区里 `docs/`、`*.md` 和
+`scripts/workflow.conf` 之外的代码文件（已跟踪的，加未被忽略的新文件）的内容摘要，按 git 的换行规则求。
+所以只改文档的提交（归档提交）不让记录失效；在未提交的代码上跑过、之后原样提交的，记录照样算数；
+代码内容一变，记录就不算了。
 
 `validate_docs.py --archive-gate` 用 `archive_gate_problems` 核对：登记的每个门在当前代码上都跑过且通过。
 红门只有两条路：修，或由用户登记 `gate-known-red <名字> <日期与原因>`（照跑照报，不拦归档）。
@@ -42,12 +43,12 @@ class ConfigError(Exception):
     pass
 
 
-def git(root: Path, *args: str) -> str | None:
+def git(root: Path, *args: str, stdin: str | None = None) -> str | None:
     """git 输出；命令失败或没有 git 时返回 None。"""
     try:
         result = subprocess.run(
             ["git", "-c", "core.quotepath=off", *args],
-            cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+            cwd=root, input=stdin, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
         )
     except OSError:
         return None
@@ -85,13 +86,22 @@ def is_code_path(path: str) -> bool:
 
 
 def code_fingerprint(root: Path) -> tuple[str, str] | None:
-    """(代码指纹, HEAD 短号)；没有提交或不是仓库时返回 None。"""
-    tree = git(root, "ls-tree", "-r", "HEAD")
-    head = git(root, "rev-parse", "--short", "HEAD")
-    if tree is None or head is None:
+    """(代码指纹, HEAD 短号)；不是仓库或求不出文件内容号时返回 None。
+
+    只看工作区里代码文件的内容，不看提交没提交：`hash-object` 按 `.gitattributes` 的换行规则求号，
+    和 `git add` 存进去的一致，所以原样提交前后指纹相同。
+    """
+    listing = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    if listing is None:
         return None
-    lines = sorted(line for line in tree.splitlines() if "\t" in line and is_code_path(line.split("\t", 1)[1].strip('"')))
-    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()[:16], head.strip()
+    paths = sorted({path for path in listing.split("\0") if path and is_code_path(path) and (root / path).is_file()})
+    blobs = git(root, "hash-object", "--stdin-paths", stdin="".join(f"{path}\n" for path in paths)) if paths else ""
+    hashes = (blobs or "").split()
+    if len(hashes) != len(paths):
+        return None
+    lines = "\n".join(f"{path}\0{blob}" for path, blob in zip(paths, hashes))
+    head = git(root, "rev-parse", "--short", "HEAD")
+    return hashlib.sha256(lines.encode("utf-8")).hexdigest()[:16], head.strip() if head else "无提交"
 
 
 def dirty_code_paths(root: Path) -> list[str]:
@@ -149,13 +159,11 @@ def display(path: Path, root: Path) -> str:
 
 
 def gate_state(record: dict | None, command: str) -> str:
-    """一条记录对归档门算什么：passed / failed / stale（命令改过）/ dirty / missing。"""
+    """一条记录对归档门算什么：passed / failed / stale（命令改过）/ missing。"""
     if not record:
         return "missing"
     if record.get("command") != command:
         return "stale"
-    if record.get("dirty"):
-        return "dirty"
     return "passed" if record.get("status") == "passed" else "failed"
 
 
@@ -170,13 +178,12 @@ def archive_gate_problems(root: Path) -> list[str]:
     fingerprint = code_fingerprint(root)
     directory = record_dir(root)
     if fingerprint is None or directory is None:
-        return ["读不到 HEAD，无法核对机器门记录"]
+        return ["读不到 git 仓库里的代码文件，无法核对机器门记录"]
     runs = load_records(directory)["runs"].get(fingerprint[0], {})
     problems: list[str] = []
     reasons = {
         "missing": "在当前代码上没跑过",
         "stale": "的命令改过，要重跑",
-        "dirty": "是在代码有未提交改动时跑的，不算",
         "failed": "没通过",
     }
     for name, command in gates:
@@ -185,7 +192,7 @@ def archive_gate_problems(root: Path) -> list[str]:
             continue
         problems.append(f"机器门 {name} {reasons[state]}")
     if problems:
-        problems.append("提交代码后跑 python scripts/gate.py；红门要修，或由用户登记 gate-known-red")
+        problems.append("在当前代码上跑 python scripts/gate.py；红门要修，或由用户登记 gate-known-red")
     return problems
 
 
@@ -202,7 +209,7 @@ def run_gates(root: Path, names: list[str]) -> int:
     fingerprint = code_fingerprint(root)
     directory = record_dir(root)
     if fingerprint is None or directory is None:
-        print("机器门要在有提交的 git 仓库里跑")
+        print("机器门要在 git 仓库里跑")
         return 2
     dirty = dirty_code_paths(root)
     selected = [(name, command) for name, command in gates if not names or name in names]
@@ -247,7 +254,7 @@ def run_gates(root: Path, names: list[str]) -> int:
     ran = f"{len(gates)} 个全跑了" if len(selected) == len(gates) else f"跑了 {len(selected)}/{len(gates)} 个"
     print(f"机器门：{ran}，{blocking} 个未过；HEAD {fingerprint[1]}，代码指纹 {fingerprint[0]}")
     if dirty:
-        print(f"代码有 {len(dirty)} 处未提交改动（如 {dirty[0]}）：这次的结果不计入归档门，提交后再跑。")
+        print(f"代码有 {len(dirty)} 处未提交（如 {dirty[0]}）：结果按当前内容记，原样提交后照样算；提交前再改就要重跑。")
     return 1 if blocking else 0
 
 
@@ -259,7 +266,7 @@ def print_status(root: Path) -> int:
     fingerprint = code_fingerprint(root)
     directory = record_dir(root)
     if fingerprint is None or directory is None:
-        print("读不到 HEAD")
+        print("读不到 git 仓库里的代码文件")
         return 2
     runs = load_records(directory)["runs"].get(fingerprint[0], {})
     for name, command in gates:

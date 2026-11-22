@@ -105,13 +105,48 @@ class GateTests(unittest.TestCase):
         self.commit("feat: 改代码")
         self.assertIn("机器门 unit 在当前代码上没跑过", self.problems())
 
-    def test_run_with_uncommitted_code_does_not_count(self) -> None:
+    def test_run_on_uncommitted_code_counts_once_committed_unchanged(self) -> None:
         self.write("src/app.py", "x = 3\n")
+        self.write("src/new.py", "y = 1\n")  # 未跟踪的新文件也算进内容
         code, output = self.run_gate()
         self.assertEqual(code, 0, output)
-        self.assertIn("不计入归档门", output)
+        self.assertIn("原样提交后照样算", output)
+        self.commit("feat: 交接前提交")
+        self.assertEqual(self.problems(), [])
+
+    def test_edit_after_uncommitted_run_needs_rerun(self) -> None:
+        self.write("src/app.py", "x = 3\n")
+        self.assertEqual(self.run_gate()[0], 0)
+        self.write("src/app.py", "x = 4\n")
+        self.commit("feat: 跑完又改了")
+        self.assertIn("机器门 unit 在当前代码上没跑过", self.problems())
+
+    def test_new_file_after_run_needs_rerun(self) -> None:
+        self.assertEqual(self.run_gate()[0], 0)
+        self.write("src/new.py", "y = 1\n")
+        self.commit("feat: 跑完加了文件")
+        self.assertIn("机器门 unit 在当前代码上没跑过", self.problems())
+
+    def test_reverting_after_uncommitted_run_needs_rerun(self) -> None:
+        self.write("src/app.py", "x = 3\n")
+        self.assertEqual(self.run_gate()[0], 0)
         self.git("checkout", "--", "src/app.py")
-        self.assertTrue(any("未提交改动时跑的" in problem for problem in self.problems()))
+        self.assertIn("机器门 unit 在当前代码上没跑过", self.problems())
+
+    def test_line_ending_normalization_keeps_record_valid(self) -> None:
+        self.write(".gitattributes", "*.py text eol=lf\n")
+        self.commit("统一换行")
+        (self.root / "src/app.py").write_bytes(b"x = 5\r\n")
+        self.assertEqual(self.run_gate()[0], 0)
+        self.commit("feat: 工作区是 CRLF，入库是 LF")
+        self.assertEqual(self.problems(), [])
+
+    def test_ignored_files_do_not_affect_record(self) -> None:
+        self.write(".gitignore", "build/\n")
+        self.commit("忽略构建产物")
+        self.assertEqual(self.run_gate()[0], 0)
+        self.write("build/out.js", "console.log(1)\n")
+        self.assertEqual(self.problems(), [])
 
     def test_failing_gate_prints_tail_and_blocks_archive(self) -> None:
         self.conf(f"gate unit {PYTHON} bad.py")
