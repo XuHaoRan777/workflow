@@ -79,6 +79,7 @@ README.md        本文件
 pitfalls.md      跨项目的工作流踩坑总账
 sync.py          把模板更新同步进项目（tests/ 是它的测试：python -m unittest discover -s tests）
 intake/          立项工具：开工前把规则、共享模型、单元和线定完，出包成一个填好的项目目录（见 intake/README.md）
+tool/            预存的提示词：用到时复制进项目会话再改，不进模板、不同步（visual.md 视觉改造三阶段，deploy.md 生成部署目录）
 template/        复制到项目的内容
   AGENTS.md      内核；标题行和第 14 节归项目，其余各节所有项目逐字相同
   CLAUDE.md      @AGENTS.md

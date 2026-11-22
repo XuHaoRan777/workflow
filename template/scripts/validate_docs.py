@@ -23,6 +23,8 @@
 13. `--kickoff <单元号…>`：先跑上面的检查，再查单元能不能开工（已批准、每条 AC 有标签和内容、
     验收方式已定、模板字样已填、任务表不超行数；多个单元号时加查接力线的排法和工作树干净），
     全过才打印开工提示词（`docs/howto/open-unit.md`）。
+14. 回修表（表头有「状态」列的格式）：状态只能是 `做了|延后`；`延后` 行写用户同意的日期；
+    未归档（或归档改动还没提交）的单元，没转进别的单元的延后条数不多于 Backlog「待开单元」里注明本单元号的行数。
 
 `CLAUDE.md` 只含 `@AGENTS.md` 导入，不再需要内核同步检查。`workflow.conf` 的
 `hardline` 路径由 `scripts/hooks/commit-msg` 检查，不在这里。
@@ -654,6 +656,82 @@ def check_backlog(root: Path, states: dict[str, tuple[str, str]], issues: list[I
         issues.append(Issue("backlog", where, f"登记了非活动单元：{name}"))
 
 
+# 回修表（AGENTS.md 第 10 节）：表头有「状态」列的才查，旧格式的历史单元不受影响。
+REWORK_STATUSES = {"做了", "延后"}
+ISO_DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
+TABLE_SEPARATOR_PATTERN = re.compile(r":?-{3,}:?")
+BACKLOG_QUEUE_PATTERN = re.compile(r"^## 待开单元[^\n]*\n(?P<body>.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
+
+
+def table_rows(section: str) -> list[list[str]]:
+    """一段 Markdown 里的表格行（含表头），跳过分隔行。"""
+    rows: list[list[str]] = []
+    for line in section.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = split_table_row(line)
+        if not all(TABLE_SEPARATOR_PATTERN.fullmatch(cell) for cell in cells):
+            rows.append(cells)
+    return rows
+
+
+def has_uncommitted_changes(root: Path, path: Path) -> bool:
+    """文件相对 HEAD 有改动；不是 git 仓库或还没有提交时当作没有。"""
+    try:
+        result = subprocess.run(
+            ["git", "diff", "--quiet", "HEAD", "--", relative(path, root)], cwd=root, capture_output=True, check=False
+        )
+    except OSError:
+        return False
+    return result.returncode == 1
+
+
+def check_rework(root: Path, states: dict[str, tuple[str, str]], issues: list[Issue]) -> None:
+    """状态取值合法；`延后` 写了同意日期；没转进别的单元的延后，Backlog「待开单元」有同样多行注明本单元号。
+
+    已归档且已提交的单元不查登记：那时延后的要求可能已经开成单元、从「待开单元」删掉了。
+    """
+    backlog_path = root / "docs/backlog.md"
+    backlog = HTML_COMMENT_PATTERN.sub("", read_text(backlog_path)) if backlog_path.is_file() else ""
+    queue = BACKLOG_QUEUE_PATTERN.search(backlog)
+    queue_rows = table_rows(queue.group("body"))[1:] if queue else []
+    for name, (archive_status, _) in sorted(states.items()):
+        plan_path = root / "docs/work" / name / "plan.md"
+        rows = table_rows(markdown_section(HTML_COMMENT_PATTERN.sub("", read_text(plan_path)), "回修"))
+        if not rows or "状态" not in rows[0]:
+            continue
+        header, where = rows[0], relative(plan_path, root)
+        own_id = WORK_UNIT_DIRECTORY_PATTERN.fullmatch(name).group(1)
+        status_at = header.index("状态")
+        target_at = next((index for index, cell in enumerate(header) if "去向" in cell), None)
+        unrouted = 0
+        for cells in rows[1:]:
+            if not any(cells):
+                continue
+            status = cells[status_at].strip("` ") if status_at < len(cells) else ""
+            if status not in REWORK_STATUSES:
+                issues.append(Issue("rework", where, f"「回修」状态只能是 `做了` 或 `延后`：{status or '空'}"))
+                continue
+            if status == "做了":
+                continue
+            target = cells[target_at] if target_at is not None and target_at < len(cells) else ""
+            if not ISO_DATE_PATTERN.search(target):
+                issues.append(Issue("rework", where, "「回修」延后的行，「改动或去向」要写用户同意延后的日期"))
+            if not any(found != own_id for found in UNIT_ID_PATTERN.findall(target)):
+                unrouted += 1
+        if not unrouted or (archive_status == "archived" and not has_uncommitted_changes(root, plan_path)):
+            continue
+        registered = sum(own_id in " ".join(cells) for cells in queue_rows)
+        if registered < unrouted:
+            issues.append(
+                Issue(
+                    "rework",
+                    where,
+                    f"「回修」{unrouted} 条延后，Backlog「待开单元」注明 {own_id} 的只有 {registered} 行：每条登记一行",
+                )
+            )
+
+
 def worktree_changes(root: Path) -> tuple[str, list[str]]:
     """(`git status` 跑不了时的原因, 未提交的条目)。"""
     try:
@@ -784,7 +862,7 @@ def check_kickoff_unit(root: Path, unit_id: str, issues: list[Issue], *, in_rela
         add(spec_where, "「验收标准」一条 AC 都没有")
     for line in ac_lines:
         if not AC_FILLED_PATTERN.match(line):
-            add(spec_where, f"AC 缺标签或没写内容：{line[:40]}")
+            add(spec_where, f"AC 缺标签或没写内容（括号里只放标签，修订说明写在正文末尾）：{line[:40]}")
     first_line = next((line.strip() for line in markdown_section(spec, "验收方式").splitlines() if line.strip()), "")
     modes = [mode for mode, text in ACCEPTANCE_MODES.items() if text in first_line]
     if len(modes) != 1:
@@ -875,6 +953,7 @@ def validate_repository(
 
     states = check_work_units(root, issues)
     check_backlog(root, states, issues)
+    check_rework(root, states, issues)
     check_testlog(root, issues, today=today)
     check_kernel_size(root, issues)
     check_cross_unit_ac(root, issues)

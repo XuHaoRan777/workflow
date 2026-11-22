@@ -276,6 +276,69 @@ class ValidateDocsTests(unittest.TestCase):
         )
         self.assertEqual(self.codes(archive_gate=True), [])
 
+    # 14. 回修表
+    REWORK_HEADER = "| 日期 | 用户原话 | 状态 | 改动或去向 | 提交 |\n| --- | --- | --- | --- | --- |\n"
+
+    def rework_unit(self, rows: str, *, archive_status: str = "active", queue: str = "") -> None:
+        work_status = "verified" if archive_status == "archived" else "in_progress"
+        create_work_unit(self.root, work_status=work_status, archive_status=archive_status)
+        plan = self.root / "docs/work/EX-001-example/plan.md"
+        plan.write_text(plan.read_text(encoding="utf-8") + "\n## 回修\n\n" + self.REWORK_HEADER + rows, encoding="utf-8")
+        register_backlog(self.root, [("EX-001", "EX-001-example", work_status)] if archive_status == "active" else [])
+        backlog = self.root / "docs/backlog.md"
+        queue_table = "| 顺序 | 目标 | 前置 | 类型 |\n| --- | --- | --- | --- |\n" + queue
+        backlog.write_text(backlog.read_text(encoding="utf-8") + "\n## 待开单元（未批准）\n\n" + queue_table, encoding="utf-8")
+
+    def test_rework_done_rows_pass(self) -> None:
+        self.rework_unit("| 2026-11-20 | \"高亮第 400 字后的命中\" | `做了` | 摘要按命中截取 | `abc1234` |\n")
+        self.assertEqual(self.codes(), [])
+
+    def test_rework_old_format_is_not_checked(self) -> None:
+        create_work_unit(self.root)
+        plan = self.root / "docs/work/EX-001-example/plan.md"
+        old = "\n## 回修\n\n| 日期 | 反馈 | 改动 | 提交 |\n| --- | --- | --- | --- |\n| 2026-10-20 | 换图 | 改了 | `abc` |\n"
+        plan.write_text(plan.read_text(encoding="utf-8") + old, encoding="utf-8")
+        register_backlog(self.root, [("EX-001", "EX-001-example", "in_progress")])
+        self.assertEqual(self.codes(), [])
+
+    def test_rework_unknown_status_is_reported(self) -> None:
+        self.rework_unit("| 2026-11-20 | \"来源要显示页码\" | 记录过 | 待修正模式 | 无 |\n")
+        self.assertEqual(self.codes(), ["rework"])
+
+    def test_rework_deferred_needs_consent_date_and_queue_row(self) -> None:
+        self.rework_unit("| 2026-11-20 | \"来源要显示页码\" | `延后` | 留到修正模式 | 无 |\n")
+        self.assertEqual(self.codes(), ["rework", "rework"])
+
+    def test_rework_deferred_with_queue_row_passes(self) -> None:
+        self.rework_unit(
+            "| 2026-11-20 | \"来源要显示页码\" | `延后` | 用户 2026-11-20 同意，已登记 | 无 |\n",
+            queue="| 1 | \"来源要显示页码\"（EX-001 回修） | 无 | 修正 |\n",
+        )
+        self.assertEqual(self.codes(), [])
+
+    def test_rework_each_deferral_needs_its_own_queue_row(self) -> None:
+        deferred = "| 2026-11-20 | \"{}\" | `延后` | 用户 2026-11-20 同意 | 无 |\n"
+        self.rework_unit(
+            deferred.format("页码") + deferred.format("高亮"), queue="| 1 | \"页码\"（EX-001 回修） | 无 | 修正 |\n"
+        )
+        self.assertEqual(self.codes(), ["rework"])
+
+    def test_rework_deferred_into_another_unit_passes(self) -> None:
+        self.rework_unit("| 2026-11-20 | \"来源要显示页码\" | `延后` | 用户 2026-11-20 同意，转 EX-002 | 无 |\n")
+        self.assertEqual(self.codes(), [])
+
+    def test_rework_queue_check_skips_committed_archived_units(self) -> None:
+        self.rework_unit("| 2026-11-20 | \"来源要显示页码\" | `延后` | 用户 2026-11-20 同意 | 无 |\n", archive_status="archived")
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        subprocess.run(
+            ["git", "-c", "user.email=t@t", "-c", "user.name=test", "commit", "-qm", "init"], cwd=self.root, check=True
+        )
+        self.assertEqual(self.codes(), [])
+        plan = self.root / "docs/work/EX-001-example/plan.md"
+        plan.write_text(plan.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        self.assertEqual(self.codes(), ["rework"])  # 归档改动没提交：还在归档这一步
+
     # 12. 钩子装没装
     def test_uninstalled_hooks_are_reported_at_repo_root(self) -> None:
         write_file(self.root, "scripts/hooks/commit-msg", "#!/bin/sh\n")
