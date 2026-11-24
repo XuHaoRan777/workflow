@@ -55,14 +55,17 @@ python sync.py <项目路径>
 - 交付后、归档前的反馈记在单元 `plan.md`「回修」，提交带单元号，不进 testlog；带 `硬线：` 行的回修提交归档前补审。
 - 钩子按路径认硬线：改到 `workflow.conf` 登记的路径，不论哪种模式，提交信息都要有一行 `硬线：<动了什么>`。
 - 改了代码的提交要有归属，提交时由钩子查：单元号、`Mode: fix` 或 `Unit: none`；只有一个单元在做时自动补。归档时按单元号取提交，不再逐个问"这个归谁"。
-- 机器门的命令登记在 `workflow.conf`，只经 `scripts/gate.py` 跑，结果由它记录；归档门要求当前代码有一次全绿。红门要么修，要么由用户登记成已知红门，不靠"既有错误"放行。
+- 机器门的命令登记在 `workflow.conf`，只经 `scripts/gate.py` 跑，结果由它记录；归档门要求当前代码有一次全绿，记录按代码内容认，原样提交的不用重跑；每次运行另记一行 `history.jsonl` 供复盘。红门要么修，要么由用户登记成已知红门，不靠"既有错误"放行。
 - B 验收单元按用户可观察的切片切任务，每个任务在任务内取自己那几条 AC 的证据，不设汇总验收任务。
 - 证据截图不入库：`evidence/` 只在 B 验收取证时本地留，归档前删除；证据行写清看到了什么，不链接图片。
 - 最终代码审查换上下文执行，按 `docs/howto/final-review.md` 逐项走完八个失败域。
 - 已批准 `spec.md` 有矛盾或要改，Agent 停下问，不自己"澄清"。
 - 常驻进程只经项目的起停脚本起停，环境变量写在脚本里，只停自己登记的进程。
-- 一串单元可以自动接力：在主目录串行做，前一个 `verified` 后开下一个会话，交接只靠提交和 `plan.md`。先按 AC 定验收方式再排线，方式 A 只在线尾，人工项不挪进别的单元（`docs/howto/relay.md`）。几条线同时做（并行组）试过三组，人工触点没低于串行，见 `docs/howto/parallel.md` 开头。
+- 一串单元可以自动接力：在主目录串行做，前一个 `verified` 后开下一个会话，交接只靠提交和 `plan.md`。先按 AC 定验收方式再排线，方式 A 只在线尾，人工项不挪进别的单元；正好两个 A 单元时串行做、同场验收，各自确认各自归档（`docs/howto/relay.md`）。几条线同时做（并行组）试过三组，人工触点没低于串行，见 `docs/howto/parallel.md` 开头。
 - 配置键的属性写在各端 `.env.example` 的注释里，`dev-environment.md`「配置」只写哪一层、谁加载；校验器对账模板键与代码引用。Agent 不碰 `.env*`，查缺键只用 `--env-keys`。
+- Backlog「当前工作」表由校验器 `--sync-backlog` 按各 `plan.md` 生成，不手改；`plan.md` 同一时刻只有一个会话写。
+- 收尾欠账由校验器查：verified 了还没归档、批准时承诺的归档产物不在、ADR 文件头与索引不一致、下游要消费的路径在上游交付后不存在；归档时、接力开下游会话前用 `--downstream` 复核依赖本单元的下游 spec。
+- 坑在发现时写进 `docs/pitfalls.md`，归档时只复核。
 - `docs/specs/` 是唯一的"现在是什么"：行为与不变量是权威，数据契约和代码路径标"归档时再生成"。
 - 归档单元是历史：`specs/`、`context/`、`adr/`、`pitfalls.md` 不链接它，新会话只在当前单元「依赖」列出或用户点名时读它。
 
@@ -78,11 +81,12 @@ python sync.py <项目路径>
 README.md        本文件
 pitfalls.md      跨项目的工作流踩坑总账
 sync.py          把模板更新同步进项目（tests/ 是它的测试：python -m unittest discover -s tests）
+retro.py         复盘：读本机 Claude Code、Codex 会话日志，按单元汇总活跃时长、压缩次数、gate.py 调用次数（python retro.py <项目路径>）
 intake/          立项工具：开工前把规则、共享模型、单元和线定完，出包成一个填好的项目目录（见 intake/README.md）
 tool/            预存的提示词：用到时复制进项目会话再改，不进模板、不同步（visual.md 视觉改造三阶段，deploy.md 生成部署目录）
 template/        复制到项目的内容
   AGENTS.md      内核；标题行和第 14 节归项目，其余各节所有项目逐字相同
   CLAUDE.md      @AGENTS.md
   docs/          index、backlog、testlog、pitfalls、specs/、adr/、context/、howto/（开单元、审查、归档、收一下、接力、并行）、work/
-  scripts/       validate_docs.py、gate.py、workflow.conf、hooks/（commit-msg、prepare-commit-msg）、tests/
+  scripts/       validate_docs.py（检查分在 vd_*.py）、gate.py、workflow.conf、hooks/（commit-msg、prepare-commit-msg）、tests/
 ```

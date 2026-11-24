@@ -12,7 +12,7 @@
 
 ## 当前工作
 
-只列 `归档状态：active` 的单元，个数上限与状态一致性由 `<DOC_VALIDATION_COMMAND>` 校验。
+由 `<DOC_VALIDATION_COMMAND> --sync-backlog` 按各 `plan.md` 生成，不手改；只列 `归档状态：active` 的单元，个数上限由校验器检查。
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
