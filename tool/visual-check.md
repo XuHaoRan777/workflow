@@ -8,13 +8,14 @@
 | --- | --- | --- |
 | 一 Figma 页面稿 | 帧宽和帧高、底色、底栏贴不贴底、文字重叠、文字出界、辅助帧混在稿里、没绑变量的颜色、没用文字样式的文字、画在组件外的图元、每个页面顶部用的是哪个组件、有没有底栏 | 步骤四每批交回前；审图时再跑一次 |
 | 二 组件对清单 | 每个组件实际有的变体，和确认清单比，报出缺的 | 步骤三交回前；步骤四补了组件之后 |
-| 三 实现页 | 页面横向滚动、文字被截、文字重叠、标题字重和字体有没有真的渲染出来、触控目标太小、调色板之外的颜色 | visual.md 步骤二、三每批交回前（Figma 路线是步骤五、六） |
+| 三 实现页 | 页面横向滚动、操作被横向滚动截在外面、文字被截、文字重叠、标题字重和字体有没有真的渲染出来、触控目标太小、调色板之外的颜色 | visual.md 步骤二、三每批交回前（Figma 路线是步骤五、六） |
 
 读结果时注意：
 
 - `overlap` 是同一个容器里的文字叠在一起，基本都是真问题。`overlapAcrossLayers` 是不同层的文字相交，弹窗、弹层、吸底操作栏盖住下面的内容都会报，逐条看一眼就行。
 - `clipped` 在可滚动的容器里会误报（内容本来就比容器长），把容器的名字写进 `scrollName` 就跳过。
 - `drawnOutsideInstance` 高，说明页面是直接画出来的，没用库里的组件，到还原时对不上代码组件。
+- `hiddenInScroll` 是可点的东西被横向滚动容器截在外面：页面本身不溢出，`hScroll` 也不报，但那几个操作要往右滑才看得见、点得到。窄档的宽表格最常中（LC-017 R13：390 的列表只露出名称一列）。报了就改成窄档不横向滚动的排法（卡片、隐藏次要列），不是加一句提示。
 - `topBar`、`navUse` 一个页面出现两种取值（如「有底栏 / 无底栏」），说明同一页的不同状态帧结构不一致。
 - 脚本只报机械问题。信息和操作有没有丢、数据对不对，靠步骤四的对照表和数据规则核对，这里查不到。
 
@@ -151,7 +152,7 @@ return { page: page.name, sets: sets.length, singles: singles.length, missing, n
     palette: null,            // 允许的颜色（'#RRGGBB' 数组，从样式变量文件生成）；不查写 null
     max: 8,
   };
-  const out = { hScroll: null, cutText: [], overlap: [], thinHeading: [], fontNotLoaded: [], smallTouch: [], offPalette: [] };
+  const out = { hScroll: null, cutText: [], overlap: [], thinHeading: [], fontNotLoaded: [], smallTouch: [], offPalette: [], hiddenInScroll: [] };
   const add = (k, s) => { out[k + 'Count'] = (out[k + 'Count'] || 0) + 1; if (out[k].length < CFG.max) out[k].push(s); };
   const label = el => (el.innerText || el.getAttribute('aria-label') || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 14);
   const hex = c => { const m = c.match(/rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?/); if (!m || m[4] === '0') return null; return '#' + [m[1], m[2], m[3]].map(v => (+v).toString(16).padStart(2, '0')).join('').toUpperCase(); };
@@ -173,6 +174,16 @@ return { page: page.name, sets: sets.length, singles: singles.length, missing, n
   for (const el of document.body.querySelectorAll('*')) {
     const s = getComputedStyle(el);
     if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity === 0) continue;
+    // 操作被横向滚动容器截掉：页面本身不溢出，但要往右滑才看得到、点得到（LC-017 R13）
+    if (el.matches('button, a, [role=button], [role=tab], [role=menuitem], input, select, textarea')) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) for (let p = el.parentElement; p; p = p.parentElement) {
+        if (p.scrollWidth <= p.clientWidth + 1 || getComputedStyle(p).overflowX === 'visible') continue;
+        const q = p.getBoundingClientRect();
+        if (r.right > q.right + 1 || r.left < q.left - 1) add('hiddenInScroll', `「${label(el)}」超出滚动区 ${Math.round(Math.max(r.right - q.right, q.left - r.left))}px`);
+        break;
+      }
+    }
     const box = seen(el);
     if (!box) continue;
     if ([...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) {
@@ -202,4 +213,4 @@ return { page: page.name, sets: sets.length, singles: singles.length, missing, n
 })()
 ```
 
-这一段查不了的：原生 App 里的渲染（字体、安全区、手势），那部分仍靠真机验收。
+这一段查不了的：原生 App 里的渲染（字体、安全区、手势），那部分仍靠真机验收；一屏里重复的标题和品牌（LC-017 R21：顶栏、页面大标题、侧栏选中项都写「我的问卷」）。跑完还要自己看截图。
