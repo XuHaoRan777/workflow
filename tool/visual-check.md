@@ -155,7 +155,8 @@ return { page: page.name, sets: sets.length, singles: singles.length, missing, n
   const out = { hScroll: null, cutText: [], overlap: [], thinHeading: [], fontNotLoaded: [], smallTouch: [], offPalette: [], hiddenInScroll: [] };
   const add = (k, s) => { out[k + 'Count'] = (out[k + 'Count'] || 0) + 1; if (out[k].length < CFG.max) out[k].push(s); };
   const label = el => (el.innerText || el.getAttribute('aria-label') || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 14);
-  const hex = c => { const m = c.match(/rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?/); if (!m || m[4] === '0') return null; return '#' + [m[1], m[2], m[3]].map(v => (+v).toString(16).padStart(2, '0')).join('').toUpperCase(); };
+  // 透明度低于 0.5 的颜色不查：组件库的禁用态、悬停底常用半透明黑白，转成 #RRGGBB 会误报成 #000000（LC-019 R27）
+  const hex = c => { const m = c.match(/rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?/); if (!m || (m[4] !== undefined && +m[4] < 0.5)) return null; return '#' + [m[1], m[2], m[3]].map(v => (+v).toString(16).padStart(2, '0')).join('').toUpperCase(); };
   // 元素真正露出来的矩形：被 overflow 不是 visible 的祖先裁掉的部分不算
   const seen = el => {
     const r = el.getBoundingClientRect();
