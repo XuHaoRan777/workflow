@@ -100,11 +100,17 @@ class GateTests(unittest.TestCase):
         self.commit("docs: 归档")
         self.assertEqual(self.problems(), [])
 
-    def test_code_commit_invalidates_record(self) -> None:
+    def notes(self) -> list[str]:
+        return self.gate.archive_gate_report(self.root)[1]
+
+    def test_code_commit_after_run_falls_back_to_handoff_record(self) -> None:
         self.assertEqual(self.run_gate()[0], 0)
         self.write("src/app.py", "x = 2\n")
-        self.commit("feat: 改代码")
-        self.assertIn("机器门 unit 在当前代码上没跑过", self.problems())
+        self.commit("feat: 回修")
+        self.assertEqual(self.problems(), [])
+        notes = self.notes()
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("之后改过的代码文件 1 个：src/app.py", notes[0])
 
     def test_run_on_uncommitted_code_counts_once_committed_unchanged(self) -> None:
         self.write("src/app.py", "x = 3\n")
@@ -115,23 +121,45 @@ class GateTests(unittest.TestCase):
         self.commit("feat: 交接前提交")
         self.assertEqual(self.problems(), [])
 
-    def test_edit_after_uncommitted_run_needs_rerun(self) -> None:
+    def test_edit_after_uncommitted_run_notes_the_dirty_run(self) -> None:
         self.write("src/app.py", "x = 3\n")
         self.assertEqual(self.run_gate()[0], 0)
         self.write("src/app.py", "x = 4\n")
         self.commit("feat: 跑完又改了")
+        self.assertEqual(self.problems(), [])
+        self.assertIn("那次跑的时候代码有未提交改动", self.notes()[0])
+
+    def test_untracked_file_after_run_is_noted_not_blocking(self) -> None:
+        self.assertEqual(self.run_gate()[0], 0)
+        self.write("deploy/new.sh", "echo hi\n")  # 同目录别的会话放进来的
+        self.assertEqual(self.problems(), [])
+        self.assertIn("deploy/new.sh", self.notes()[0])
+
+    def test_latest_failed_run_blocks_fallback(self) -> None:
+        self.assertEqual(self.run_gate()[0], 0)
+        self.write("ok.py", "import sys\nsys.exit(1)\n")
+        self.commit("feat: 改坏")
+        self.assertEqual(self.run_gate()[0], 1)
+        self.write("src/app.py", "x = 5\n")
+        self.commit("feat: 又改了")
+        problems = self.problems()
+        self.assertTrue(any("最近一次" in problem and "没通过" in problem for problem in problems), problems)
+
+    def test_record_from_other_branch_is_not_accepted(self) -> None:
+        self.git("checkout", "-q", "-b", "side")
+        self.write("src/app.py", "x = 6\n")
+        self.commit("feat: 支线")
+        self.assertEqual(self.run_gate()[0], 0)
+        self.git("checkout", "-q", "-")
+        self.write("src/app.py", "x = 7\n")
+        self.commit("feat: 主线")
         self.assertIn("机器门 unit 在当前代码上没跑过", self.problems())
 
-    def test_new_file_after_run_needs_rerun(self) -> None:
+    def test_changed_command_is_not_covered_by_earlier_record(self) -> None:
         self.assertEqual(self.run_gate()[0], 0)
-        self.write("src/new.py", "y = 1\n")
-        self.commit("feat: 跑完加了文件")
-        self.assertIn("机器门 unit 在当前代码上没跑过", self.problems())
-
-    def test_reverting_after_uncommitted_run_needs_rerun(self) -> None:
-        self.write("src/app.py", "x = 3\n")
-        self.assertEqual(self.run_gate()[0], 0)
-        self.git("checkout", "--", "src/app.py")
+        self.conf(f"gate unit {PYTHON} -B ok.py")
+        self.write("src/app.py", "x = 8\n")
+        self.commit("feat: 换了命令")
         self.assertIn("机器门 unit 在当前代码上没跑过", self.problems())
 
     def test_line_ending_normalization_keeps_record_valid(self) -> None:

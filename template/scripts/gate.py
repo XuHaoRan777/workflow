@@ -13,7 +13,10 @@
 只增不删，复盘用；它写在各工作树共用的 git 目录里。不带门名（全量）跑、`in_progress` 单元还有未完成的任务时
 打印一行提示，照样跑。
 
-`validate_docs.py --archive-gate` 用 `archive_gate_problems` 核对：登记的每个门在当前代码上都跑过且通过。
+`validate_docs.py --archive-gate` 用 `archive_gate_report` 核对：登记的每个门在当前代码上通过；当前代码上
+没跑过的，认这个门最近一次的记录，前提是命令没改、通过、跑的时候的 HEAD 是当前 HEAD 的祖先（交接时跑过全量，
+之后的回修只跑类型检查和被改文件的测试，AGENTS.md 第 10 节），并列出之后改过的代码文件，只提示。
+当前代码上跑过但没过的，照样拦。
 红门只有两条路：修，或由用户登记 `gate-known-red <名字> <日期与原因>`（照跑照报，不拦归档）。
 
 用法：
@@ -111,7 +114,7 @@ def code_fingerprint(root: Path) -> tuple[str, str] | None:
 
 def dirty_code_paths(root: Path) -> list[str]:
     """有未提交改动（含未跟踪）的代码路径。"""
-    status = git(root, "status", "--porcelain")
+    status = git(root, "status", "--porcelain", "--untracked-files=all")
     paths: list[str] = []
     for line in (status or "").splitlines():
         for part in line[3:].split(" -> "):
@@ -219,33 +222,78 @@ def gate_state(record: dict | None, command: str) -> str:
     return "passed" if record.get("status") == "passed" else "failed"
 
 
-def archive_gate_problems(root: Path) -> list[str]:
-    """归档门用：当前代码上还缺什么。没登记门就不查，返回空。"""
+def passes(record: dict | None, command: str, name: str, known_red: dict[str, str]) -> bool:
+    state = gate_state(record, command)
+    return state == "passed" or (state == "failed" and name in known_red)
+
+
+def earlier_record(root: Path, data: dict, current: str, name: str, command: str) -> dict | None:
+    """当前代码上没有记录时，这个门最近一次（按记录顺序）命令没改、HEAD 是当前 HEAD 祖先的记录；没有返回 None。"""
+    for fingerprint in reversed(data["order"]):
+        runs = data["runs"].get(fingerprint)
+        record = runs.get(name) if fingerprint != current and isinstance(runs, dict) else None
+        if not record or record.get("command") != command or not record.get("head"):
+            continue
+        if git(root, "merge-base", "--is-ancestor", record["head"], "HEAD") is not None:
+            return record
+    return None
+
+
+def changed_since(root: Path, head: str) -> list[str]:
+    """从 `head` 到现在改过的代码文件（含未提交、未跟踪的）。"""
+    listed = (git(root, "diff", "--name-only", head, "HEAD") or "").splitlines()
+    paths = [path for path in listed if path and is_code_path(path)]
+    return sorted(set(paths + dirty_code_paths(root)))
+
+
+def archive_gate_report(root: Path) -> tuple[list[str], list[str]]:
+    """归档门用：(拦归档的问题, 只提示的说明)。没登记门就不查，都返回空。"""
     try:
         gates, known_red = read_gates(root)
     except ConfigError as exc:
-        return [str(exc)]
+        return [str(exc)], []
     if not gates:
-        return []
+        return [], []
     fingerprint = code_fingerprint(root)
     directory = record_dir(root)
     if fingerprint is None or directory is None:
-        return ["读不到 git 仓库里的代码文件，无法核对机器门记录"]
-    runs = load_records(directory)["runs"].get(fingerprint[0], {})
+        return ["读不到 git 仓库里的代码文件，无法核对机器门记录"], []
+    data = load_records(directory)
+    runs = data["runs"].get(fingerprint[0], {})
     problems: list[str] = []
+    notes: list[str] = []
     reasons = {
         "missing": "在当前代码上没跑过",
         "stale": "的命令改过，要重跑",
         "failed": "没通过",
     }
     for name, command in gates:
-        state = gate_state(runs.get(name), command)
-        if state == "passed" or (state == "failed" and name in known_red):
+        record = runs.get(name)
+        if passes(record, command, name, known_red):
             continue
+        state = gate_state(record, command)
+        if state == "missing":
+            earlier = earlier_record(root, data, fingerprint[0], name, command)
+            if earlier and passes(earlier, command, name, known_red):
+                changed = changed_since(root, earlier["head"])
+                shown = "、".join(changed[:10]) + ("等" if len(changed) > 10 else "")
+                notes.append(
+                    f"机器门 {name} 按 {earlier.get('at', '')}（HEAD {earlier['head']}）那次的通过记录算；"
+                    f"之后改过的代码文件 {len(changed)} 个" + (f"：{shown}" if changed else "")
+                    + ("；那次跑的时候代码有未提交改动" if earlier.get("dirty") else "")
+                )
+                continue
+            if earlier:
+                problems.append(f"机器门 {name} 最近一次（HEAD {earlier['head']}）没通过，当前代码上也没跑过")
+                continue
         problems.append(f"机器门 {name} {reasons[state]}")
     if problems:
         problems.append("在当前代码上跑 python scripts/gate.py；红门要修，或由用户登记 gate-known-red")
-    return problems
+    return problems, notes
+
+
+def archive_gate_problems(root: Path) -> list[str]:
+    return archive_gate_report(root)[0]
 
 
 def run_gates(root: Path, names: list[str]) -> int:
@@ -269,7 +317,7 @@ def run_gates(root: Path, names: list[str]) -> int:
         for unit, tasks in unfinished_tasks(root):
             print(
                 f"提示：{unit} 还有未完成的任务 {'、'.join(tasks)}；任务级只跑受影响的门（AGENTS.md 第 7 节），"
-                "全量留到最终代码审查前。照样跑。"
+                "全量留到最终代码审查前（方式 A 是交接前）。照样跑。"
             )
     directory.mkdir(parents=True, exist_ok=True)
 
@@ -328,7 +376,9 @@ def print_status(root: Path) -> int:
         note = f"（已知红门：{known_red[name]}）" if name in known_red else ""
         when = f"  {runs[name].get('at', '')}" if name in runs else ""
         print(f"[gate] {name}  {state}{note}{when}  `{command}`")
-    problems = archive_gate_problems(root)
+    problems, notes = archive_gate_report(root)
+    for note in notes:
+        print(f"[提示] {note}")
     print("归档门：" + ("可以过" if not problems else f"还过不了（{len(problems) - 1} 个门）"))
     return 1 if problems else 0
 

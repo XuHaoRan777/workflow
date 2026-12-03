@@ -13,8 +13,9 @@
 5. `specs/`、`context/`、`adr/`、`pitfalls.md` 不链接到 `docs/work/`。
 6. `docs/testlog.md` 的 `待同步` 行不超过 5 条，最早一行不超过 2 天。
 7. `AGENTS.md` 字数不超过 `scripts/workflow.conf` 的 `kernel-max-chars`（按字符计）。
-8. `--archive-gate`：工作树必须干净；`workflow.conf` 登记了 `gate` 行时，每个门在当前代码上都有
-   `scripts/gate.py` 记下的通过记录（用户登记了 `gate-known-red` 的门只要求跑过）。
+8. `--archive-gate`：已跟踪文件没有未提交改动（未跟踪文件只提示）；`workflow.conf` 登记了 `gate` 行时，
+   每个门在当前代码上有 `scripts/gate.py` 记下的通过记录，当前代码上没跑过的认祖先提交上最近一次的通过记录
+   并提示之后改过的代码文件（用户登记了 `gate-known-red` 的门只要求跑过）。
 9. 未归档、在 `cross-unit-ac-since` 当天及以后批准（或未批准）的 `spec.md` 不引用别的单元的 AC。
 10. 配置键契约（`workflow.conf` 配了 `env-*` 才查）：模板键有属性注释、被引用到；
     无默认值的引用键在模板里；`env-untracked on` 时 `.env*` 不被 Git 跟踪。
@@ -121,7 +122,7 @@ def main() -> int:
     parser.add_argument(
         "--root", type=Path, default=Path(__file__).resolve().parents[1], help="仓库根目录"
     )
-    parser.add_argument("--archive-gate", action="store_true", help="归档门：要求 git 工作树干净")
+    parser.add_argument("--archive-gate", action="store_true", help="归档门：已跟踪文件无未提交改动，机器门有通过记录")
     parser.add_argument("--today", type=_dt.date.fromisoformat, default=None, help="覆盖当天日期（测试用）")
     parser.add_argument("--env-keys", action="store_true", help="只检查本地配置文件缺不缺键，只打印键名")
     parser.add_argument(

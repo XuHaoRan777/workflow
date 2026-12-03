@@ -15,11 +15,19 @@ from vd_common import *  # noqa: F403
 
 
 def check_worktree_clean(root: Path, issues: list[Issue]) -> None:
+    """已跟踪文件有未提交改动才拦；未跟踪文件可能是同目录别的会话放的，只提示。"""
     error, dirty = worktree_changes(root)
     if error:
         issues.append(Issue("archive-gate", ".", error))
-    elif dirty:
-        issues.append(Issue("archive-gate", ".", f"工作树非干净，禁止归档（{len(dirty)} 项）：{'; '.join(dirty[:10])}"))
+        return
+    tracked = [line for line in dirty if not line.startswith("??")]
+    untracked = [line[3:] for line in dirty if line.startswith("??")]
+    if tracked:
+        issues.append(
+            Issue("archive-gate", ".", f"已跟踪文件有未提交改动，禁止归档（{len(tracked)} 项）：{'; '.join(tracked[:10])}")
+        )
+    if untracked:
+        print(f"[提示] 未跟踪文件 {len(untracked)} 个，不拦归档；本单元该提交的先提交：{'; '.join(untracked[:10])}")
 
 
 def check_hooks_installed(root: Path, issues: list[Issue]) -> None:
@@ -40,7 +48,7 @@ def check_hooks_installed(root: Path, issues: list[Issue]) -> None:
 
 
 def check_gate_records(root: Path, issues: list[Issue]) -> None:
-    """登记了机器门时，当前代码要有 `scripts/gate.py` 记下的全绿记录。结果只认它的记录，不认 plan 里手写的。"""
+    """登记了机器门时，当前代码（或交接时的祖先提交）要有 `scripts/gate.py` 记下的全绿记录。只认它的记录，不认 plan 里手写的。"""
     if not read_workflow_conf_rows(root, "gate"):
         return
     path = Path(__file__).with_name("gate.py")
@@ -51,5 +59,8 @@ def check_gate_records(root: Path, issues: list[Issue]) -> None:
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
-    for problem in module.archive_gate_problems(root):
+    problems, notes = module.archive_gate_report(root)
+    for note in notes:
+        print(f"[提示] {note}")
+    for problem in problems:
         issues.append(Issue("archive-gate", ".", problem))

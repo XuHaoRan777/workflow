@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import re
 import shutil
 import subprocess
@@ -271,9 +273,8 @@ class ValidateDocsTests(unittest.TestCase):
         self.assertEqual(self.codes(), ["kernel-size"])
 
     # 8. 归档门
-    def test_archive_gate_requires_clean_worktree(self) -> None:
+    def test_archive_gate_blocks_tracked_changes_only(self) -> None:
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
-        self.assertIn("archive-gate", self.codes(archive_gate=True))
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
         subprocess.run(
             ["git", "-c", "user.email=t@t", "-c", "user.name=test", "commit", "-qm", "init"],
@@ -281,6 +282,13 @@ class ValidateDocsTests(unittest.TestCase):
             check=True,
         )
         self.assertEqual(self.codes(archive_gate=True), [])
+        (self.root / "stray.txt").write_text("别的会话放的\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.codes(archive_gate=True), [])
+        self.assertIn("stray.txt", output.getvalue())
+        kernel = self.root / "AGENTS.md"
+        kernel.write_text(kernel.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        self.assertIn("archive-gate", self.codes(archive_gate=True))
 
     # 14. 回修表
     REWORK_HEADER = "| 日期 | 用户原话 | 状态 | 改动或去向 | 提交 |\n| --- | --- | --- | --- | --- |\n"
