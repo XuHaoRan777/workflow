@@ -6,7 +6,8 @@
 的会话日志，按第一条带单元号的用户消息把会话归到单元（开工提示词是"执行 <单元号>"），输出：
 会话数、起止、活跃时长（相邻两条记录间隔不超过 --idle 分钟的才计入）、压缩次数、`scripts/gate.py`
 调用次数（其中不带门名的全量次数）；项目装了新版 `gate.py` 的，再从 `.git/workflow/history.jsonl`
-加上会话时间段内各门的实际用时。只在本机读文件、只打印汇总，不打印对话内容。
+加上会话时间段内各门的实际用时和重复通过次数。同工作树、同门、同命令、同代码连续通过只算候选，
+环境和样本可能变过，并行会话的时间段也可能重叠。只在本机读文件、只打印汇总，不打印对话内容。
 
 压缩标记各执行器不一样：Codex 记为顶层 `compacted`；Claude Code 认 `system` 里带 compact 的子类型和
 `isCompactSummary`，换版本可能认不到，那一列只作参考。
@@ -142,16 +143,37 @@ def active_minutes(times: list[dt.datetime], idle: float) -> float:
     return sum(gap for gap in gaps if gap <= idle)
 
 
-def gate_seconds(project: Path, start: dt.datetime, end: dt.datetime) -> float | None:
+def gate_stats(project: Path, windows: list[tuple[dt.datetime, dt.datetime]]) -> tuple[float, int, float] | None:
+    """按实际会话窗口合计各门用时、重复通过次数和重复部分用时。"""
     path = project / ".git/workflow/history.jsonl"
     if not path.is_file():
         return None
-    total = 0.0
+    total = repeated = 0.0
+    count = 0
+    last = {}
     for entry in records(path):
+        if not isinstance(entry, dict):
+            continue
         at = parse_time(entry.get("at", ""))
-        if at and start <= at.astimezone() <= end:
-            total += float(entry.get("seconds", 0))
-    return total
+        key = (entry.get("worktree"), entry.get("gate"))
+        signature = (entry.get("command"), entry.get("fingerprint"))
+        seconds = entry.get("seconds")
+        identified = all(isinstance(value, str) and value for value in key)
+        if not at or not any(start <= at <= end for start, end in windows) or not isinstance(seconds, (int, float)):
+            if identified:
+                last.pop(key, None)
+            continue
+        total += seconds
+        if not identified:  # 旧版不带工作树，保留耗时，不推断是否重复。
+            continue
+        if entry.get("status") != "passed" or not all(signature):
+            last.pop(key, None)
+            continue
+        if last.get(key) == signature:
+            count += 1
+            repeated += seconds
+        last[key] = signature
+    return total, count, repeated
 
 
 def main() -> int:
@@ -179,8 +201,8 @@ def main() -> int:
     if not units:
         print(f"没找到 {project} 的会话日志")
         return 1
-    print("| 单元 | 会话（执行器） | 起止 | 活跃时长 | 压缩 | gate.py 调用（全量） | 门实际用时 |")
-    print("| --- | --- | --- | --- | --- | --- | --- |")
+    print("| 单元 | 会话（执行器） | 起止 | 活跃时长 | 压缩 | gate.py 调用（全量） | 门实际用时 | 重复通过（用时） |")
+    print("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for unit in sorted(units):
         sessions = units[unit]
         start = min(info["times"][0] for info in sessions)
@@ -188,11 +210,13 @@ def main() -> int:
         kinds = "、".join(f"{kind} {sum(info['kind'] == kind for info in sessions)}" for kind in ("claude", "codex") if any(info["kind"] == kind for info in sessions))
         minutes = sum(active_minutes(info["times"], args.idle) for info in sessions)
         calls = [full for info in sessions for full in info["gates"]]
-        gate_time = gate_seconds(project, start, end)
+        stats = gate_stats(project, [(info["times"][0], info["times"][-1]) for info in sessions])
+        gate_time = f"{stats[0] / 60:.1f} 分钟" if stats else "无记录"
+        repeated = f"{stats[1]} 次（{stats[2]:.1f} 秒）" if stats else "无记录"
         print(
             f"| {unit} | {len(sessions)}（{kinds}） | {start:%m-%d %H:%M}～{end:%m-%d %H:%M} | {minutes / 60:.1f} 小时 "
             f"| {sum(info['compactions'] for info in sessions)} | {len(calls)}（{sum(calls)}） "
-            f"| {'无记录' if gate_time is None else f'{gate_time / 60:.1f} 分钟'} |"
+            f"| {gate_time} | {repeated} |"
         )
     return 0
 

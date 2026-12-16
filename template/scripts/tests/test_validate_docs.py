@@ -399,7 +399,7 @@ def create_ready_unit(
         f"# 示例\n\n> ID：`{stable_id}`\n>\n> 状态：`{spec_status}`\n\n## 目标\n\n能做一件事。\n\n"
         f"## 验收标准\n\n<!-- 模板注释里的 AC-01 不算 -->\n\n{criteria}\n"
         f"## 验收方式\n\n`{mode}`\n\n<!-- 注释里同时出现 A 人工验收 和 B Agent 验收 不算 -->\n\n"
-        "## 批准记录\n\n- 批准依据：用户说“可以，批准”\n- 批准时间：`2026-11-12`\n- 特殊授权：无\n" + approval_extra,
+        "## 涉及的当前事实\n\n- 无\n\n## 批准记录\n\n- 批准依据：用户说“可以，批准”\n- 批准时间：`2026-11-12`\n- 特殊授权：无\n" + approval_extra,
     )
     rows = "".join(f"| T{number:02d} | 任务 {number} | `pending` | AC-01 |\n" for number in range(1, tasks + 1))
     write_file(
@@ -482,12 +482,34 @@ class KickoffTests(unittest.TestCase):
     def test_missing_criteria_is_refused(self) -> None:
         self.assertTrue(any("一条 AC 都没有" in message for message in self.single(criteria="")))
 
+    def test_kickoff_needs_scope_and_a_result_independent_of_scenario(self) -> None:
+        for text in ("S-ABC-01、S-ABC-02 通过。", "`S-ABC-03`"):
+            problems = self.single(criteria=f"- AC-01（`用户要求`）：{text}\n")
+            self.assertTrue(any("场景号" in message for message in problems))
+        spec = self.root / "docs/work/EX-001-example/spec.md"
+        spec.write_text(spec.read_text(encoding="utf-8").replace("- 无\n", ""), encoding="utf-8")
+        self.assertTrue(any("Promote" in message for message in self.messages(["EX-001"])))
+
     def test_undecided_acceptance_mode_is_refused(self) -> None:
         messages = self.single(mode="A 人工验收` | `B Agent 验收")
         self.assertTrue(any("验收方式没定" in message for message in messages), messages)
 
-    def test_too_many_tasks_at_approval_is_refused(self) -> None:
-        self.assertTrue(any("拆单元" in message for message in self.single(tasks=9)))
+    def test_kickoff_tracks_accepted_scenarios_and_ignores_read_only_references(self) -> None:
+        criteria = "- AC-01（`用户要求`）：可以取消（S-ORD-01、S-ORD-02）。另参考 S-ORD-03。\n"
+        problems = self.single(criteria=criteria)
+        self.assertEqual(sum("未关联 Promote" in message for message in problems), 2)
+        spec = self.root / "docs/work/EX-001-example/spec.md"
+        route = "- Promote `specs/order.md#取消` ← `context/cases.md#S-ORD-01`、`context/cases.md#S-ORD-02`"
+        spec.write_text(spec.read_text(encoding="utf-8").replace("- 无\n", route + "\n"), encoding="utf-8")
+        self.assertEqual(self.messages(["EX-001"]), [])
+
+    def test_long_plan_warns_but_still_generates_the_same_prompt(self) -> None:
+        self.assertEqual(self.single(tasks=9), [])
+        result = self.run_cli("EX-001")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("任务表 9 行", result.stdout)
+        self.assertEqual(result.stdout.strip().splitlines()[-1], "执行 EX-001。")
+        self.assertTrue(any("没有任务" in message for message in self.single(tasks=0)))
 
     def test_parallel_group_unit_is_refused(self) -> None:
         messages = self.single(plan_extra="- 并行组：g01，线 L1 第 1 个，槽位 1\n")
@@ -748,7 +770,7 @@ class TemplateConsistencyTests(unittest.TestCase):
                 ("- AC-01（`用户要求`）：", "- AC-01（`用户要求`）：首页显示欢迎语。"),
                 ("- AC-02（`建议采纳`）：", "- AC-02（`建议采纳`）：未登录时跳到登录页。"),
                 ("`A 人工验收` | `B Agent 验收`", "`B Agent 验收`"),
-                ("- `specs/<模块>.md` 「<小节>」：<改什么>", "- 无"),
+                ("- Promote `specs/<模块>.md#<小节>`", "- 无"),
                 ("- 批准依据：<用户原话或指令摘要>", "- 批准依据：用户说“可以，批准”"),
                 ("- 批准时间：`YYYY-MM-DD`", "- 批准时间：`2026-11-24`"),
                 ("- 特殊授权：<无，或相对常设授权的收窄/放宽>", "- 特殊授权：无"),

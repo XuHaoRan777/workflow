@@ -14,7 +14,7 @@
 6. `docs/testlog.md` 的 `待同步` 行不超过 5 条，最早一行不超过 2 天。
 7. `AGENTS.md` 字数不超过 `scripts/workflow.conf` 的 `kernel-max-chars`（按字符计）。
 8. `--archive-gate`：已跟踪文件没有未提交改动（未跟踪文件只提示）；`workflow.conf` 登记了 `gate` 行时，
-   每个门在当前代码上有 `scripts/gate.py` 记下的通过记录，当前代码上没跑过的认祖先提交上最近一次的通过记录
+   优先认当前代码记录，否则按门查同命令的最近祖先结果。门配置了 `gate-input` 时沿用还需输入指纹一致，
    并提示之后改过的代码文件（用户登记了 `gate-known-red` 的门只要求跑过）。
 9. 未归档、在 `cross-unit-ac-since` 当天及以后批准（或未批准）的 `spec.md` 不引用别的单元的 AC。
 10. 配置键契约（`workflow.conf` 配了 `env-*` 才查）：模板键有属性注释、被引用到；
@@ -22,7 +22,7 @@
 11. `--env-keys`：只报本地配置文件缺的键名，从不打印值。
 12. 仓库根有 `scripts/hooks/commit-msg` 时，`core.hooksPath` 要指向 `scripts/hooks`。
 13. `--kickoff <单元号…>`：先跑上面的检查，再查单元能不能开工（已批准、每条 AC 有标签和内容、
-    验收方式已定、模板字样已填、任务表不超行数；多个单元号时加查接力线的排法和工作树干净），
+    验收方式已定、模板字样已填、有任务，行数只提示；多个单元号时加查接力线的排法和工作树干净），
     全过才打印开工提示词（`docs/howto/open-unit.md`）。
 14. 回修表（表头有「状态」列的格式）：状态只能是 `做了|延后`；`延后` 行写用户同意的日期；
     未归档（或归档改动还没提交）的单元，没转进别的单元的延后条数不多于 Backlog「待开单元」里注明本单元号的行数。
@@ -31,6 +31,8 @@
 17. 活动单元「依赖」列的消费路径：上游已交付（verified 或已归档）时必须存在。
 18. `--sync-backlog`：按各 `plan.md` 重写 Backlog「当前工作」表再校验；`--downstream <单元号>`：列出依赖它的活动单元
     和它们要消费的路径，归档时复核用（`docs/howto/archive.md`）。
+19. `--impact <单元号|fix>` 列候选。检查活动声明的来源、长期文档指向正式规格的新断锚点。
+    本次归档或移走待同步项时查对应小节正文和来源条目上的引用，归档门复核最后一次提交。
 
 `CLAUDE.md` 只含 `@AGENTS.md` 导入，不再需要内核同步检查。`workflow.conf` 的
 `hardline` 路径由 `scripts/hooks/commit-msg` 检查，不在这里。
@@ -40,6 +42,7 @@
     python scripts/validate_docs.py --kickoff <单元号> [<单元号>...]
     python scripts/validate_docs.py --sync-backlog
     python scripts/validate_docs.py --downstream <单元号>
+    python scripts/validate_docs.py --impact <单元号或fix>
 
 退出码 0 表示通过，1 表示存在错误。
 """
@@ -64,12 +67,16 @@ from vd_units import *  # noqa: E402,F403
 from vd_repo import *  # noqa: E402,F403
 from vd_kickoff import *  # noqa: E402,F403
 from vd_closeout import *  # noqa: E402,F403
+from vd_promote import check_promote, report_impact
 
 
 def report_kickoff(root: Path, unit_ids: list[str], *, today: _dt.date | None = None) -> int:
     """`--kickoff`：文档校验和开工检查都过了才打印提示词，否则列出问题。"""
     issues = validate_repository(root, today=today)
-    modes = check_kickoff(root, unit_ids, issues)
+    hints: list[str] = []
+    modes = check_kickoff(root, unit_ids, issues, hints=hints)
+    for hint in hints:
+        print(f"[提示] {hint}")
     for issue in issues:
         print(issue)
     if issues:
@@ -105,6 +112,7 @@ def validate_repository(
     check_dependency_paths(root, states, issues)
     check_adr_index(root, issues)
     check_testlog(root, issues, today=today)
+    check_promote(root, states, issues, archive_gate=archive_gate)
     check_kernel_size(root, issues)
     check_cross_unit_ac(root, issues)
     check_env_contract(root, issues)
@@ -130,6 +138,8 @@ def main() -> int:
     )
     parser.add_argument("--sync-backlog", action="store_true", help="按各 plan 重写 Backlog「当前工作」表，再校验")
     parser.add_argument("--downstream", metavar="单元号", help="列出依赖这个单元的活动单元和它们要消费的路径")
+    parser.add_argument("--impact", metavar="单元号或fix", help="列出 Promote 目标、相关文档提交和反向引用，供语义对账")
+    parser.add_argument("--staged-promote", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     for stream in (sys.stdout, sys.stderr):
@@ -137,6 +147,14 @@ def main() -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
 
     root = args.root.resolve()
+    if args.staged_promote:
+        issues = []
+        check_promote(root, {}, issues, staged=True)
+        for issue in issues:
+            print(issue)
+        return int(bool(issues))
+    if args.impact:
+        return report_impact(root, args.impact)
     if args.env_keys:
         return report_env_keys(root)
     if args.kickoff:

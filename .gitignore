@@ -20,3 +20,7 @@
 __pycache__/
 *.py[cod]
 
+
+# 立项过程文件：每个项目的台账、原始材料、评审留在本地，只跟踪骨架
+intake/projects/*
+!intake/projects/_template/

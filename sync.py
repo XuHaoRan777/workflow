@@ -228,7 +228,11 @@ def sync(project: Path, repo: Path, *, apply: bool = False, base: str | None = N
     if new_hooks:
         out.append("新钩子要带可执行位入库：git add --chmod=+x " + " ".join(new_hooks))
     out.append("接着在项目里：git config core.hooksPath scripts/hooks（装过的不用）；跑文档校验和 python -m unittest discover -s scripts/tests -t scripts；")
-    out.append("scripts/workflow.conf 归项目，模板新增的配置项对照模板里那份的注释自己加；提交信息写 Unit: none。")
+    out.append("scripts/workflow.conf 归项目。对照模板注释按需补配置，提交信息写 Unit: none。")
+    if "scripts/gate.py" in writes:
+        out.append("可用 gate-input 声明哪些代码变化必须重跑对应机器门，见 docs/howto/archive.md「机器门输入」。")
+    if "scripts/vd_promote.py" in added:
+        out.append("产品文档和历史单元保持原样。按 docs/howto/archive.md「对账」治理受影响条目，旧活动单元可在 plan 补 Promote 目标。")
     return (1 if conflicts else 0), out
 
 

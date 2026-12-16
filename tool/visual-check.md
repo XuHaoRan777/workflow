@@ -1,6 +1,6 @@
 # 视觉检查脚本
 
-三段只读脚本。一、二两段给 Figma 路线（[visual-figma.md](visual-figma.md)）用；[visual.md](visual.md) 只用第三段，每批交回前每个视口跑一次。机器能查的都在这里查，不交给截图盲评和人眼。脚本不改画布，也不改代码。
+前两段给 [Figma 路线](visual-figma.md)。[实现页](visual.md) 用第三段采集浏览器结果，第四段对照预期直接断言。检查不改画布或产品代码。
 
 三段都在 FloorWalk Mobile 上验证过（2026-12-01）：Figma 页面稿六页、组件页一页、B 稿 HTML 三页。验证时查出了盲评连续几轮报「0 问题」没查到的东西。
 
@@ -9,6 +9,7 @@
 | 一 Figma 页面稿 | 帧宽和帧高、底色、底栏贴不贴底、文字重叠、文字出界、辅助帧混在稿里、没绑变量的颜色、没用文字样式的文字、画在组件外的图元、每个页面顶部用的是哪个组件、有没有底栏 | 步骤四每批交回前；审图时再跑一次 |
 | 二 组件对清单 | 每个组件实际有的变体，和确认清单比，报出缺的 | 步骤三交回前；步骤四补了组件之后 |
 | 三 实现页 | 页面横向滚动、操作被横向滚动截在外面、文字被截、文字重叠、标题字重和字体有没有真的渲染出来、触控目标太小、调色板之外的颜色 | visual.md 步骤二、三每批交回前（Figma 路线是步骤五、六） |
+| 四 实现页断言 | 缺测、空白、横向溢出、操作被截及约定的额外检查 | 截图脚本或浏览器测试 |
 
 读结果时注意：
 
@@ -181,8 +182,10 @@ return { page: page.name, sets: sets.length, singles: singles.length, missing, n
       if (r.width > 0 && r.height > 0) for (let p = el.parentElement; p; p = p.parentElement) {
         if (p.scrollWidth <= p.clientWidth + 1 || getComputedStyle(p).overflowX === 'visible') continue;
         const q = p.getBoundingClientRect();
-        if (r.right > q.right + 1 || r.left < q.left - 1) add('hiddenInScroll', `「${label(el)}」超出滚动区 ${Math.round(Math.max(r.right - q.right, q.left - r.left))}px`);
-        break;
+        if (r.right > q.right + 1 || r.left < q.left - 1) {
+          add('hiddenInScroll', `「${label(el)}」超出滚动区 ${Math.round(Math.max(r.right - q.right, q.left - r.left))}px`);
+          break;
+        }
       }
     }
     const box = seen(el);
@@ -210,8 +213,75 @@ return { page: page.name, sets: sets.length, singles: singles.length, missing, n
     const small = Math.min((a.box.r - a.box.l) * (a.box.b - a.box.t), (b.box.r - b.box.l) * (b.box.b - b.box.t));
     if (w > 2 && h > 2 && w * h > 0.3 * small) add('overlap', `「${label(a.el)}」×「${label(b.el)}」`);
   }
-  return { url: location.pathname, viewport: `${innerWidth}×${innerHeight}`, texts: leaves.length, ...out };
+  const enabled = ['hiddenInScroll', 'cutText', 'overlap', 'thinHeading'];
+  if (CFG.minTouch > 0) enabled.push('smallTouch');
+  if (CFG.headingFont) enabled.push('fontNotLoaded');
+  if (CFG.palette?.length) enabled.push('offPalette');
+  return { url: location.pathname, viewport: `${innerWidth}×${innerHeight}`, texts: leaves.length, enabled, ...out };
 })()
 ```
 
 这一段查不了的：原生 App 里的渲染（字体、安全区、手势），那部分仍靠真机验收；一屏里重复的标题和品牌（LC-017 R21：顶栏、页面大标题、侧栏选中项都写「我的问卷」）。跑完还要自己看截图。
+
+## 四 实现页断言
+
+在项目现有的浏览器测试里使用。事先从 AC 列出预期路由、状态和视口，不能从已采集结果反推清单。对每个状态先断言关键内容已出现、对应操作可用，再将状态名和第三段的返回值放进结果数组。截图、脚本报错或断言失败由测试进程以非零退出码交给 `gate.py`。不要吞掉异常。
+
+```js
+function assertVisual(expected, reports, strict = []) {
+  const checks = ['hiddenInScroll', 'cutText', 'overlap', 'thinHeading', 'fontNotLoaded', 'smallTouch', 'offPalette'];
+  const required = new Set(['hiddenInScroll', ...strict]);
+  for (const name of required) {
+    if (!checks.includes(name)) throw new Error('未知检查 ' + name);
+  }
+  const key = ({ url, state, viewport }) => {
+    if (typeof url !== 'string' || !url.startsWith('/') || typeof state !== 'string' || !state.trim()
+        || !/^[1-9]\d*×[1-9]\d*$/.test(viewport)) throw new Error('缺路由、状态或视口');
+    return JSON.stringify([url, state, viewport]);
+  };
+  const pending = new Set(expected.map(key));
+  if (!pending.size || pending.size !== expected.length) throw new Error('预期清单为空或重复');
+  const warnings = [];
+  for (const report of reports) {
+    const id = key(report);
+    if (!pending.delete(id)) throw new Error('重复或意外结果 ' + id);
+    if (!Number.isInteger(report.texts) || report.texts < 1) throw new Error('未检测到文字 ' + id);
+    if (report.hScroll !== null) throw new Error(id + ' hScroll ' + report.hScroll);
+    for (const name of required) {
+      if (!Array.isArray(report.enabled) || !report.enabled.includes(name))
+        throw new Error(id + ' 未启用 ' + name);
+    }
+    for (const name of checks) {
+      const samples = report[name];
+      const count = report[name + 'Count'] ?? samples?.length;
+      if (!Array.isArray(samples) || !Number.isInteger(count) || count < samples.length)
+        throw new Error(id + ' 结果不完整 ' + name);
+      if (count === 0) continue;
+      const issue = id + ' ' + name + ' ×' + count + ' ' + samples.join(' / ');
+      if (required.has(name)) throw new Error(issue);
+      warnings.push(issue);
+    }
+  }
+  if (pending.size) throw new Error('缺测 ' + [...pending].join(', '));
+  return warnings;
+}
+```
+
+例如列表页要覆盖断点两侧，`scan` 为第三段脚本文本。把样例里的路径、状态和断言换成项目的真实交互。
+
+```js
+const expected = [768, 769].map(width => ({ url: '/items', state: '有数据', viewport: width + '×900' }));
+const reports = [];
+for (const width of [768, 769]) {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('/items');
+  const action = page.getByRole('button', { name: '查看详情' }).first();
+  await expect(action).toBeVisible();
+  await expect(action).toBeEnabled();
+  reports.push({ state: '有数据', ...await page.evaluate(scan) });
+  await action.click({ trial: true }); // 先采集，再验证能否点击，避免自动滚动掩盖被截问题。
+}
+for (const issue of assertVisual(expected, reports, ['cutText'])) console.warn(issue);
+```
+
+默认阻断缺测、无文本、整页横滚和操作横向被截。可根据已批准 AC 把其他项加入 `strict`，并在第三段启用相应参数，例如触控下限。其余告警结合截图判断并记录必要的例外。纯画布页面使用项目自身的渲染断言。遮挡、误跳转、操作缺失和观感仍要核对，工具不能替人决定审美。

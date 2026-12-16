@@ -25,7 +25,7 @@
 
 ## 涉及的当前事实
 
-- `specs/loan.md` 「数据契约」：新建
+- Promote `specs/loan.md#数据契约归档时再生成` ← `context/model.md#实体`、`context/model.md#枚举`、`context/model.md#错误码`
 
 ## 依赖
 

@@ -1,6 +1,6 @@
 ---
 name: intake-rule-reviewer
-description: 立项工具的规则评审：独立检查一个模块（或全部模块）的业务规则有没有缺口和冲突。只在立项会话里按 AGENTS.md 第 4 节派发。
+description: 立项工具的规则评审：独立检查一个模块（或全部模块）的业务规则有没有缺口和冲突。只在立项会话里按 AGENTS.md 第 5 节派发。
 tools: Read, Grep, Glob, Write
 ---
 

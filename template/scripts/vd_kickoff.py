@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from vd_common import *  # noqa: F403
+from vd_promote import unit_routes
 
 
 AC_LINE_PATTERN = re.compile(r"^- AC-\d+.*$", re.MULTILINE)
@@ -24,8 +25,8 @@ AC_FILLED_PATTERN = re.compile(r"^- AC-\d+（`[^`]+`）[：:]\s*\S")
 ACCEPTANCE_MODES = {"A": "A 人工验收", "B": "B Agent 验收"}
 
 
-# 批准时任务表的行数上限（AGENTS.md 第 6 节）。
-MAX_APPROVED_TASKS = 8
+# 只提示检查是否包含多个交付目标，行数不决定能否开工。
+TASK_COUNT_HINT = 8
 
 
 KICKOFF_WORK_STATUSES = {"approved", "in_progress"}
@@ -53,7 +54,8 @@ RELAY_PROBE_PATTERN = re.compile(r"^- 接力探针.*\d{4}-\d{2}-\d{2}", re.MULTI
 PARALLEL_GROUP_PATTERN = re.compile(r"^- 并行组：", re.MULTILINE)
 
 
-def check_kickoff_unit(root: Path, unit_id: str, issues: list[Issue], *, in_relay: bool) -> str:
+def check_kickoff_unit(root: Path, unit_id: str, issues: list[Issue], *, in_relay: bool,
+                       hints: list[str] | None = None) -> str:
     """单元能不能开工；返回验收方式 `A` 或 `B`，定不出来返回空串。"""
     unit = find_unit_dir(root, unit_id)
     if unit is None:
@@ -96,6 +98,14 @@ def check_kickoff_unit(root: Path, unit_id: str, issues: list[Issue], *, in_rela
     work = WORK_STATUS_PATTERN.search(plan)
     archive = ARCHIVE_STATUS_PATTERN.search(plan)
     work_status = work.group(1) if work else ""
+    if work_status == "approved":
+        scope_issues: list[Issue] = []
+        unit_routes(spec, plan, relative(unit, root), scope_issues, require_scope=True)
+        for problem in scope_issues:
+            add(problem.path, problem.message)
+        for line in ac_lines:
+            if re.fullmatch(r"- AC-\d+（`[^`]+`）[：:]\s*[（(]?(?:`?S-[A-Z0-9]+-\d+`?[、,，\s]*)+[）)]?\s*(?:通过)?[。.]?", line):
+                add(spec_where, f"AC 不能只有场景号和「通过」，补核心可观察结果：{line[:40]}")
     if archive and archive.group(1) == "archived":
         add(plan_where, "单元已归档")
     elif work_status not in KICKOFF_WORK_STATUSES:
@@ -103,8 +113,8 @@ def check_kickoff_unit(root: Path, unit_id: str, issues: list[Issue], *, in_rela
     rows = [split_table_row(line) for line in markdown_section(plan, "任务表").splitlines() if TASK_ROW_PATTERN.match(line)]
     if not any(len(row) > 1 and row[1] for row in rows):
         add(plan_where, "任务表没有任务")
-    elif work_status == "approved" and len(rows) > MAX_APPROVED_TASKS:
-        add(plan_where, f"任务表 {len(rows)} 行，批准时不超过 {MAX_APPROVED_TASKS} 行：拆单元")
+    elif work_status == "approved" and len(rows) > TASK_COUNT_HINT and hints is not None:
+        hints.append(f"{unit_id} 任务表 {len(rows)} 行。仅在包含多个独立交付目标时考虑拆分")
     if PARALLEL_GROUP_PATTERN.search(plan):
         add(plan_where, "并行组的单元不用这条命令，提示词在 docs/howto/parallel.md 第 2 节")
     return modes[0] if len(modes) == 1 else ""
@@ -115,14 +125,14 @@ def is_same_sitting(modes: list[str]) -> bool:
     return modes == ["A", "A"]
 
 
-def check_kickoff(root: Path, unit_ids: list[str], issues: list[Issue]) -> list[str]:
+def check_kickoff(root: Path, unit_ids: list[str], issues: list[Issue], *, hints: list[str] | None = None) -> list[str]:
     """一个单元号是单独开工；多个按给出的顺序当一条接力线，加查 docs/howto/relay.md 的排线规矩。返回各单元的验收方式。"""
     malformed = [unit_id for unit_id in unit_ids if not UNIT_ID_PATTERN.fullmatch(unit_id)]
     if malformed or len(set(unit_ids)) != len(unit_ids):
         issues.append(Issue("kickoff", "--kickoff", f"单元号写错或重复：{' '.join(unit_ids)}"))
         return []
     in_relay = len(unit_ids) > 1
-    modes = [check_kickoff_unit(root, unit_id, issues, in_relay=in_relay) for unit_id in unit_ids]
+    modes = [check_kickoff_unit(root, unit_id, issues, in_relay=in_relay, hints=hints) for unit_id in unit_ids]
     if not in_relay:
         return modes
     if not is_same_sitting(modes):

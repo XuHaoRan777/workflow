@@ -1,6 +1,7 @@
 import importlib.util
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -129,6 +130,43 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(project[1], template[1], "第 14 节以上不应含占位符")
         self.assertNotEqual(project[2], template[2])
 
+    def test_promote_upgrade_protects_baselines_and_archived_units(self) -> None:
+        # 模拟未带对账模块的旧模板，以及已填写过产品规划的项目。
+        modules = ("scripts/vd_promote.py", "scripts/tests/test_promote.py")
+        saved = {}
+        for path in modules:
+            source = self.repo / "template" / path
+            saved[path] = source.read_bytes()
+            source.unlink()
+            (self.project / path).unlink()
+        base = self.commit_template("旧版")
+        (self.project / "scripts/template-version").write_text(base + "\n", encoding="utf-8")
+        files = {
+            "scripts/workflow.conf": "kernel-max-chars 6500\ngate api python -m unittest\ngate-input api server/*\n",
+            "docs/context/roadmap.md": "# 未来规划\n批量操作仍需交付。\n",
+            "docs/specs/order.md": "# 订单\n## 取消\n单笔取消。\n",
+            "docs/work/EX-001-old/spec.md": "# 旧格式\n> 状态：`approved`\n",
+            "docs/work/EX-001-old/plan.md": "- 工作单元状态：`verified`\n- 归档状态：`archived`\n",
+        }
+        for name, content in files.items():
+            file = self.project / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(content, encoding="utf-8")
+        self.commit_project("历史单元")
+        for path, content in saved.items():
+            (self.repo / "template" / path).write_bytes(content)
+        self.commit_template("增加对账能力")
+        code, output = self.run_sync(apply=True)
+        self.assertEqual(code, 0, output)
+        for name in modules:
+            self.assertTrue((self.project / name).is_file())
+        for name, content in files.items():
+            self.assertEqual((self.project / name).read_text(encoding="utf-8"), content)
+        git(self.project, "config", "core.hooksPath", "scripts/hooks")
+        result = subprocess.run([sys.executable, "-B", "scripts/validate_docs.py"], cwd=self.project,
+                                capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_template_owned_files_have_no_placeholders(self) -> None:
         for path in sorted((REPO / "template").rglob("*")):
             relative = path.relative_to(REPO / "template").as_posix()
@@ -138,7 +176,7 @@ class SyncTests(unittest.TestCase):
 
     def test_locally_changed_file_is_reported_not_overwritten(self) -> None:
         self.release_v2()
-        self.edit(self.project, "docs/howto/archive.md", "按顺序做", "按顺序做（项目自己加的）")
+        self.edit(self.project, "docs/howto/archive.md", "\n", "\n\n项目自己加的\n")
         self.commit_project("项目改 howto")
         code, output = self.run_sync(apply=True)
         self.assertEqual(code, 1)
@@ -151,7 +189,7 @@ class SyncTests(unittest.TestCase):
 
     def test_locally_changed_kernel_is_reported(self) -> None:
         self.release_v2()
-        self.edit(self.project, "AGENTS.md", "## 7. 执行 Loop 与停止条件", "## 7. 执行 Loop 与停止条件（项目改）")
+        self.edit(self.project, "AGENTS.md", "\n", "\n\n（项目改）\n")
         self.commit_project("项目改内核")
         code, output = self.run_sync(apply=True)
         self.assertEqual(code, 1)
@@ -160,7 +198,7 @@ class SyncTests(unittest.TestCase):
 
     def test_uncommitted_project_change_blocks_apply(self) -> None:
         self.release_v2()
-        self.edit(self.project, "docs/howto/archive.md", "按顺序做", "按顺序做（没提交）")
+        self.edit(self.project, "docs/howto/archive.md", "\n", "\n\n没提交\n")
         code, output = self.run_sync(apply=True, take=["docs/howto/archive.md"])
         self.assertEqual(code, 1)
         self.assertIn("有未提交改动", output)

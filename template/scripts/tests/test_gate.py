@@ -24,7 +24,7 @@ def load(name: str):
 
 
 class GateTests(unittest.TestCase):
-    """机器门：结果由脚本记录，归档门只认当前代码上的全绿记录。"""
+    """优先使用当前代码证据，按门核对祖先、命令、结果和已声明的输入。"""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -112,6 +112,74 @@ class GateTests(unittest.TestCase):
         self.assertEqual(len(notes), 1, notes)
         self.assertIn("之后改过的代码文件 1 个：src/app.py", notes[0])
 
+    def test_gate_input_invalidates_only_the_affected_gate(self) -> None:
+        self.conf(f"gate behavior {PYTHON} ok.py", "gate-input behavior src/*",
+                  "gate-input behavior shared/*", f"gate style {PYTHON} ok.py", "gate-input style ok.py")
+        self.write("src/app.py", "x = 2\n")
+        self.assertEqual(self.run_gate()[0], 0)
+        self.write("other.py", "x = 3\n")
+        self.commit("提交已测内容和无关文件")
+        self.assertEqual(self.problems(), [])
+        self.write("src/app.py", "x = 4\n")
+        self.commit("改动行为")
+        self.assertIn("behavior 输入", self.problems()[0])
+        self.assertFalse(any("style" in problem for problem in self.problems()))
+        self.assertEqual(self.run_gate("behavior")[0], 0)
+        self.assertEqual(self.problems(), [])
+        self.write("shared/new/file.py", "flag = True\n")
+        self.assertIn("behavior 输入", self.problems()[0])
+        self.assertEqual(self.run_gate("behavior")[0], 0)
+        (self.root / "src/app.py").unlink()
+        self.assertIn("behavior 输入", self.problems()[0])
+
+    def test_gate_input_refuses_legacy_or_mismatched_evidence(self) -> None:
+        self.assertEqual(self.run_gate()[0], 0)
+        self.conf(f"gate unit {PYTHON} ok.py", "gate-input unit src/*")
+        self.write("other.py", "changed = 1\n")
+        self.assertIn("unit 输入", self.problems()[0])
+        self.assertEqual(self.run_gate()[0], 0)
+        self.conf(f"gate unit {PYTHON} ok.py", "gate-input unit *")
+        self.write("other.py", "changed = 2\n")
+        self.assertIn("unit 输入", self.problems()[0])
+
+    def test_gate_input_must_reference_a_gate_and_a_repo_pattern(self) -> None:
+        for line in ("gate-input unknown *", "gate-input unit", "gate-input unit ../src/*",
+                     "gate-input unit /src/*", "gate-input unit src\\*"):
+            with self.subTest(line=line):
+                self.conf(f"gate unit {PYTHON} ok.py", line)
+                self.assertEqual(self.run_gate()[0], 2)
+                self.assertIn("gate-input", self.problems()[0])
+
+    def test_gate_input_empty_match_cannot_justify_reuse(self) -> None:
+        self.conf(f"gate unit {PYTHON} ok.py", "gate-input unit missing/*")
+        self.assertEqual(self.run_gate()[0], 0)
+        self.assertEqual(self.problems(), [])
+        self.write("other.py", "value = 1\n")
+        self.assertIn("unit 输入", self.problems()[0])
+
+    def test_archive_requires_the_benchmark_after_sample_changes(self) -> None:
+        validator = load("validate_docs")
+        self.write("AGENTS.md", "# 内核\n")
+        self.write("docs/backlog.md", "# Backlog\n\n## 当前工作\n")
+        self.write("measure.py", "from pathlib import Path\n"
+                   "values = sorted(map(int, Path('sample.txt').read_text().split()))\n"
+                   "raise SystemExit(len(values) != 20 or values[18] > 100)\n")
+        self.conf(f"gate speed {PYTHON} measure.py", "gate-input speed measure.py", "gate-input speed sample.txt")
+        self.write("sample.txt", "80 " * 19 + "300")
+        self.commit("基线")
+        self.assertEqual(self.run_gate()[0], 0)
+        self.write("sample.txt", "80 " * 18 + "120 300")
+        self.commit("P95 超过验收阈值")
+        problems = validator.validate_repository(self.root, archive_gate=True)
+        self.assertTrue(any("speed 输入" in issue.message for issue in problems), problems)
+        self.assertEqual(self.run_gate("speed")[0], 1)
+        self.write("sample.txt", "20 " * 18)
+        self.assertEqual(self.run_gate("speed")[0], 1)  # 删掉慢样本不能过门
+        self.write("sample.txt", "70 " * 20)
+        self.commit("完整样本达标")
+        self.assertEqual(self.run_gate("speed")[0], 0)
+        self.assertEqual(validator.validate_repository(self.root, archive_gate=True), [])
+
     def test_run_on_uncommitted_code_counts_once_committed_unchanged(self) -> None:
         self.write("src/app.py", "x = 3\n")
         self.write("src/new.py", "y = 1\n")  # 未跟踪的新文件也算进内容
@@ -144,6 +212,48 @@ class GateTests(unittest.TestCase):
         self.commit("feat: 又改了")
         problems = self.problems()
         self.assertTrue(any("最近一次" in problem and "没通过" in problem for problem in problems), problems)
+
+    def test_rerunning_other_gate_cannot_promote_an_old_pass(self) -> None:
+        self.write("verify.py", "from pathlib import Path\nassert Path('src/app.py').read_text().strip() == 'x = 1'\n")
+        self.conf(f"gate behavior {PYTHON} verify.py", f"gate style {PYTHON} ok.py")
+        self.commit("A")
+        self.assertEqual(self.run_gate()[0], 0)
+        self.write("src/app.py", "x = 2\n")
+        self.commit("B")
+        self.assertEqual(self.run_gate("behavior")[0], 1)
+        self.write("src/app.py", "x = 1\n")
+        self.commit("恢复 A，只跑样式")
+        self.assertEqual(self.run_gate("style")[0], 0)
+        self.write("src/app.py", "x = 3\n")
+        self.commit("D")
+        self.assertTrue(any("behavior 最近一次" in msg for msg in self.problems()), self.notes())
+        self.write("src/app.py", "x = 1\n")
+        self.commit("恢复 A，重跑行为")
+        self.assertEqual(self.run_gate("behavior")[0], 0)
+        self.write("src/app.py", "x = 1\n\n")
+        self.commit("只加空行")
+        self.assertEqual(self.problems(), [])
+
+    def test_other_gate_cannot_evict_latest_failure(self) -> None:
+        directory = self.gate.record_dir(self.root)
+        head = self.git("rev-parse", "--short", "HEAD").stdout.strip()
+        result = dict(command=f"{PYTHON} ok.py", head=head, at="2026-12-16T12:00:00")
+        self.gate.record_run(directory, "a", "unit", dict(result, status="passed"))
+        self.gate.record_run(directory, "b", "unit", dict(result, status="failed"))
+        self.gate.record_run(directory, "a", "other", dict(result, status="passed"))
+        for i in range(self.gate.MAX_FINGERPRINTS - 1):
+            self.gate.record_run(directory, str(i), "other", dict(result, status="passed"))
+        self.assertTrue(any("unit 最近一次" in msg for msg in self.problems()))
+
+    def test_legacy_same_second_results_do_not_hide_a_failure(self) -> None:
+        directory = self.gate.record_dir(self.root)
+        result = dict(command=f"{PYTHON} ok.py", head=self.git("rev-parse", "--short", "HEAD").stdout.strip(),
+                      at="2026-12-16T12:00:00")
+        self.gate.save_records(directory, {"order": ["b", "a"], "runs": {
+            "b": {"unit": dict(result, status="failed")}, "a": {"unit": dict(result, status="passed")}}})
+        self.assertTrue(any("unit 最近一次" in msg for msg in self.problems()))
+        self.gate.record_run(directory, "c", "unit", dict(result, status="passed"))
+        self.assertEqual(self.problems(), [])
 
     def test_record_from_other_branch_is_not_accepted(self) -> None:
         self.git("checkout", "-q", "-b", "side")
