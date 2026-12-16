@@ -746,21 +746,23 @@ class TemplateConsistencyTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name) / "project"
-        shutil.copytree(TEMPLATE_ROOT, self.root, ignore=shutil.ignore_patterns("__pycache__", ".git"))
+        # 项目配置和已归档单元依赖各自的源码与 Git 历史，开工样例只需真实的单元模板。
+        create_valid_root(self.root)
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
     def run_script(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(self.root / "scripts/validate_docs.py"), "--root", str(self.root), *args],
+            [sys.executable, "-B", str(SCRIPT_PATH), "--root", str(self.root), *args],
             capture_output=True, text=True, encoding="utf-8", check=False,
         )
 
     def test_unit_created_from_template_passes(self) -> None:
-        self.assertEqual(self.run_script().returncode, 0, self.run_script().stdout)
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stdout)
         unit = self.root / "docs/work/EX-001-demo"
-        shutil.copytree(self.root / "docs/work/_template", unit)
+        shutil.copytree(TEMPLATE_ROOT / "docs/work/_template", unit)
         spec = fill(
             (unit / "spec.md").read_text(encoding="utf-8"),
             [

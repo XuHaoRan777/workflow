@@ -299,9 +299,15 @@ class PromoteTests(unittest.TestCase):
 
     def test_commit_hook_reads_staged_snapshot_even_if_worktree_is_correct(self):
         self.start()
-        shutil.copytree(Path(__file__).parents[1], self.root / "scripts", dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns("__pycache__", "tests"))
-        (self.root / "scripts/hooks/commit-msg").chmod(0o755)
+        # 用真实钩子和校验器，保留 create_valid_root 的配置，不引入宿主项目的环境契约。
+        scripts = Path(__file__).parents[1]
+        target = self.root / "scripts"
+        for source in (scripts / "validate_docs.py", scripts / "gate.py", *scripts.glob("vd_*.py")):
+            shutil.copy2(source, target)
+        (target / "hooks").mkdir()
+        hook = target / "hooks/commit-msg"
+        shutil.copy2(scripts / "hooks/commit-msg", hook)
+        hook.chmod(0o755)
         self.git("config", "core.hooksPath", "scripts/hooks")
         self.archive()
         self.git("add", "-A")

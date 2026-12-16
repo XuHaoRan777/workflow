@@ -142,11 +142,18 @@ class SyncTests(unittest.TestCase):
         base = self.commit_template("旧版")
         (self.project / "scripts/template-version").write_text(base + "\n", encoding="utf-8")
         files = {
-            "scripts/workflow.conf": "kernel-max-chars 6500\ngate api python -m unittest\ngate-input api server/*\n",
+            "scripts/workflow.conf": ("kernel-max-chars 6500\ngate api python -m unittest\ngate-input api server/*\n"
+                                      "env-group api/config.example api/*.yml\n"),
+            "api/config.example": "# 凭据：否；缺失：用默认值；端口\nPORT=3000\n",
+            "api/app.yml": "port: ${PORT:3000}\n",
             "docs/context/roadmap.md": "# 未来规划\n批量操作仍需交付。\n",
             "docs/specs/order.md": "# 订单\n## 取消\n单笔取消。\n",
             "docs/work/EX-001-old/spec.md": "# 旧格式\n> 状态：`approved`\n",
-            "docs/work/EX-001-old/plan.md": "- 工作单元状态：`verified`\n- 归档状态：`archived`\n",
+            "docs/work/EX-001-old/plan.md": (
+                "- 工作单元状态：`verified`\n- 归档状态：`archived`\n\n## 回修\n\n"
+                "| 日期 | 用户原话 | 状态 | 改动或去向 | 提交 |\n| --- | --- | --- | --- | --- |\n"
+                "| 2026-11-20 | 显示页码 | `延后` | 用户 2026-11-20 同意 | 无 |\n"
+            ),
         }
         for name, content in files.items():
             file = self.project / name
@@ -165,6 +172,14 @@ class SyncTests(unittest.TestCase):
         git(self.project, "config", "core.hooksPath", "scripts/hooks")
         result = subprocess.run([sys.executable, "-B", "scripts/validate_docs.py"], cwd=self.project,
                                 capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # 在安装后的项目里运行，验证样例不依赖宿主配置、工作单元编号或 Git 历史。
+        result = subprocess.run(
+            [sys.executable, "-B", "-m", "unittest",
+             "scripts.tests.test_validate_docs.TemplateConsistencyTests.test_unit_created_from_template_passes",
+             "scripts.tests.test_promote.PromoteTests.test_commit_hook_reads_staged_snapshot_even_if_worktree_is_correct"],
+            cwd=self.project, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_template_owned_files_have_no_placeholders(self) -> None:
