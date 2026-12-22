@@ -1,4 +1,4 @@
-"""从立项事实生成可离线阅读的评审页。页面只能整理反馈，不能修改决定。"""
+"""生成可离线浏览的只读评审页。用户按待决事项编号在 AI 会话里反馈。"""
 from __future__ import annotations
 
 from collections import deque
@@ -93,8 +93,8 @@ def _graph(flow, names, questions):
             parts.append(f'<b>{escape(row.get("做什么", ""))}</b>')
             for key in waiting:
                 title = escape(questions[key][0])
-                parts.append(f'<a class="marker" href="#ask-{key}" aria-label="待决定 · {title}">'
-                             f'<span>!</span>{title}</a>')
+                parts.append(f'<a class="marker" href="#ask-{key}" aria-label="待决定 {key} · {title}">'
+                             f'<span aria-hidden="true">!</span><code>{key}</code>{title}</a>')
             for branch, target in _edges(row):
                 if target in ids:
                     href, dest = ids[target], "第 " + target + " 步"
@@ -109,25 +109,18 @@ def _graph(flow, names, questions):
 
 
 def _question(key, title, body, locations):
-    parts = [f'<article class="ask" id="ask-{key}"><h3>{escape(title)}</h3>']
+    parts = [f'<article class="ask" id="ask-{key}"><h3><code>{key}</code> {escape(title)}</h3>']
     if locations:
         links = [f'<a href="#step-{code}-{index}">{escape(name)} · 第 {escape(step)} 步</a>'
                  for code, name, step, index in locations]
         parts.append('<div class="links">' + " / ".join(links) + "</div>")
-    options = []
     for line in body.splitlines():
         text = re.sub(r"^[-*]\s*", "", line.strip())
         if not text:
             continue
-        if re.match(r"选项\s*[A-Z0-9]+\s*[：:]", text):
-            options.append(f'<label><input type="radio" class="choice" name="{key}" '
-                           f'value="{escape(re.split("[：:]", text, 1)[0])}">'
-                           f'<span>{escape(text)}</span></label>')
-        else:
-            parts.append(f"<p>{escape(text)}</p>")
-    if options:
-        parts.append('<div class="options">' + "".join(options) + "</div>"
-                     '<button type="button" class="clear">撤回选择</button>')
+        # 保留台账原有的情境、备选做法、建议和影响的阅读顺序。
+        line_html = re.sub(r"^(选项\s*[A-Z0-9]+[：:])", r"<strong>\1</strong>", escape(text))
+        parts.append(f"<p>{line_html}</p>")
     return "".join(parts) + "</article>"
 
 
@@ -158,19 +151,17 @@ def _modules(project):
         result.append("</div>" + _details("查看旅程中的角色和动作", _rows(project.journey)) + "</section>")
     if questions:
         href = first_step or "ask-" + next(iter(questions))
-        result.append(f'<p class="help">有 {len(questions)} 处需要你决定。点击黄色感叹号看具体情况，'
-                      f'同一件事只问一次。 <a href="#{href}">查看待定环节</a></p>')
+        result.append(f'<p class="help">有 {len(questions)} 项待决定。点击黄色感叹号查看详情，'
+                      f'反馈时可以引用编号。 <a href="#{href}">查看待定环节</a></p>')
     for code, name in names.items():
         owns = [key for key, refs in locations.items() if refs and refs[0][0] == code]
         related = any(any(ref[0] == code for ref in refs) for refs in locations.values())
-        status = f"{len(owns)} 处待决定" if owns else ("沿用前面模块的选择" if related else "无需确认")
+        status = f"{len(owns)} 项待决定" if owns else ("关联前面的待决事项" if related else "无需确认")
         result.append(f'<section class="module" id="flow-{code}"><div class="heading">'
                       f'<h2>{escape(name)}</h2><small>{status}</small></div>')
         result.append(_graph(mapping[code], names, questions))
         result.extend(_question(k, *questions[k], locations[k]) for k in owns)
-        result.append('<details><summary>对这个环节提意见</summary>'
-                      '<textarea aria-label="环节反馈" class="feedback" rows="2" placeholder="哪里不合适？"></textarea>'
-                      '</details></section>')
+        result.append('</section>')
     loose = [_question(k, *questions[k], []) for k in questions if not locations[k]]
     if loose:
         result.append('<section class="module"><h2>尚未关联流程的决定</h2>' + "".join(loose) + '</section>')
@@ -187,7 +178,7 @@ def render_html(project, issues, now, diff):
     current = project.stage
     errors = [f"<li>{escape(str(issue))}</li>" for issue in issues if issue.level == "错误"]
     content = [f'<header><small>{escape(stage)}　·　{escape(now)}</small><h1>{escape(name)}</h1>'
-               '<a href="#opinion">整理意见 ↓</a></header>']
+               '<span class="help">请直接在 AI 会话中反馈</span></header>']
     if errors:
         content.append(_details(f"有 {len(errors)} 处检查错误，由 AI 处理", "<ul>" + "".join(errors) + "</ul>"))
     if project.confirmed_at:
@@ -245,13 +236,6 @@ def render_html(project, issues, now, diff):
                         _details("已确认的产品决定", decisions), _details("业务规则", rules),
                         _details("状态与权限", permissions), _details("页面与操作", pages),
                         _details("简报与授权范围", brief + auth)])
-    content.append("""
-<section id="opinion"><h2>整理意见</h2>
-<p>选择和反馈仅保留在当前页面。把文字发回对话后再讨论，不会自动批准、写入项目或执行操作。</p>
-<textarea rows="2" id="note" aria-label="整体反馈" placeholder="对整体方案的意见（选填）"></textarea>
-<button type="button" id="collect">生成评审意见</button>
-<div id="output" hidden><textarea id="result" rows="6" aria-label="评审意见" readonly></textarea>
-<button type="button" id="copy">复制意见</button> <span id="message" role="status"></span></div></section>""")
     css = Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
     script = Path(__file__).with_suffix(".js").read_text(encoding="utf-8")
     return ('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'

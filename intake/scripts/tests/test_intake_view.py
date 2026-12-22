@@ -42,11 +42,24 @@ class IntakeViewTests(IntakeTestCase):
         self.assertLess(question, second)
         self.assertEqual(page.count('id="ask-D-001"'), 1)
         for block in (page[first:question], page[second:]):
-            self.assertRegex(block, r'<a\b[^>]*href="#ask-D-001"[^>]*>(?:(?!</a>)[\s\S])*!')
-        for fragment in ("甲预约了最后一本", "只保留一天", "保留两天", "优先周转", "库存释放时间"):
+            self.assertRegex(block, r'<a\b[^>]*href="#ask-D-001"[^>]*>(?:(?!</a>)[\s\S])*!.*>D-001<')
+        self.assertIn("<h3><code>D-001</code> 要为读者保留多久？</h3>", page[question:second])
+        for fragment in ("甲预约了最后一本", "选项 A", "只保留一天", "选项 B", "保留两天", "优先周转", "库存释放时间"):
             self.assertIn(fragment, page[question:second])
 
-    def test_shared_draft_and_undo_in_offline_browser(self):
+    def test_feedback_stays_in_the_conversation_at_every_stage(self):
+        self.shared_decision()
+        for stage in intake.STAGES:
+            with self.subTest(stage=stage):
+                self.project.header["阶段"] = stage
+                page = self.page()
+                self.assertIn("直接在 AI 会话中反馈", page)
+                self.assertNotRegex(page, r"(?i)<(?:form|input|button|textarea|select|label)\b|contenteditable")
+                for fragment in ("#opinion", "整理意见", "生成评审意见", "复制意见", "撤回选择",
+                                 "对这个环节提意见", "navigator.clipboard", "showDraft"):
+                    self.assertNotIn(fragment, page)
+
+    def test_cross_module_navigation_and_numbering_in_offline_browser(self):
         try:
             from playwright.sync_api import Error, sync_playwright
         except ImportError:
@@ -66,18 +79,29 @@ class IntakeViewTests(IntakeTestCase):
                 raise
             page = browser.new_page(offline=True, viewport={"width": 360, "height": 850})
             page.set_default_timeout(3000)
+            errors = []
+            page.on("pageerror", lambda error: errors.append(error))
             page.goto(view.as_uri())
+            self.assertEqual(page.locator("input, button, textarea, select, form, [contenteditable]").count(), 0)
+            self.assertEqual(page.locator(".marker code").all_inner_texts(), ["D-001", "D-001"])
+            page.locator('#journey a[href="#flow-LOAN"]').click()
+            self.assertTrue(page.url.endswith("#flow-LOAN"))
+            page.locator("#step-LOAN-1 .edge").first.click()
+            self.assertTrue(page.url.endswith("#step-LOAN-2"))
+            self.assertTrue(page.locator("#flow-LOAN svg path").get_attribute("d"))
             page.locator("#flow-LOAN .marker").click()
             self.assertTrue(page.url.endswith("#ask-D-001"))
-            page.locator(".choice").first.check()
-            self.assertEqual(page.locator(".marker small").all_inner_texts(), ["草稿 · 选项 A"] * 2)
-            page.locator("#collect").click()
-            self.assertEqual(page.locator("#result").input_value().count("只保留一天"), 1)
-            page.locator(".clear").click()
-            self.assertTrue(page.locator("#output").is_hidden())
-            self.assertEqual(page.locator(".marker small").count(), 0)
-            page.locator("#collect").click()
-            self.assertIn("待定", page.locator("#result").input_value())
+            self.assertEqual(page.locator(".ask h3 code").all_inner_texts(), ["D-001"])
+            self.assertIn("选项 A：只保留一天", page.locator(".ask").inner_text())
+            page.locator('#ask-D-001 a[href="#step-HOLD-1"]').click()
+            self.assertTrue(page.url.endswith("#step-HOLD-1"))
+            page.locator("#flow-HOLD .marker").click()
+            self.assertTrue(page.url.endswith("#ask-D-001"))
+            page.locator('#ask-D-001 a[href="#step-LOAN-7"]').click()
+            self.assertTrue(page.url.endswith("#step-LOAN-7"))
+            page.locator("#journey summary").click()
+            self.assertTrue(page.locator("#journey table").is_visible())
+            self.assertEqual(errors, [])
             self.assertEqual(self.project.decisions["D-001"]["状态"], "待你定")
             browser.close()
 
@@ -88,7 +112,7 @@ class IntakeViewTests(IntakeTestCase):
         self.assertNotRegex(page, r'(href="#|id=")ask-D-\d+')
         self.assertNotRegex(page, r'<(?:script|link)\b[^>]*(?:src|href)="https?://')
 
-    def test_text_and_choice_content_cannot_insert_html(self):
+    def test_text_and_option_content_cannot_insert_html(self):
         self.pending()
         text = '备注</script><img src=x onerror="alert(1)">'
         self.project.flows[0]["rows"][0]["做什么"] = text

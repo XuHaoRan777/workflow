@@ -14,9 +14,7 @@ h1 { font-size:clamp(25px,3.2vw,36px); line-height:1.35 }
 h2 { font-size:21px }
 h3 { font-size:17px; margin:16px 0 6px }
 p { margin:.6em 0 }
-small,.help,#opinion p,.links { color:var(--muted); font-size:13px }
-button,textarea { color:inherit; font:inherit; line-height:1.55 }
-button,a { cursor:pointer }
+small,.help,.links { color:var(--muted); font-size:13px }
 a { color:var(--blue); text-underline-offset:3px }
 a:hover { text-decoration:underline }
 :focus-visible { outline:3px solid #625acb; outline-offset:3px }
@@ -54,16 +52,10 @@ th { background:var(--paper); font-size:13px; color:var(--muted) }
 .node.waiting { background:#fff5d2; border:2px solid #e8b84e }
 .marker { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px; flex-basis:100%; font-weight:600; color:#754809; font-size:14px }
 .marker span { background:#ffda63; color:#493004; font-weight:750; font-size:16px; line-height:22px; min-width:22px; border-radius:50% }
+.marker code,.ask h3 code { white-space:nowrap; font-size:.95em }
+.ask h3 code { color:#754809; margin-right:4px }
 .ask { padding:12px 4px; margin-top:12px; border-top:1px solid var(--line); border-radius:5px }
 .ask h3 { margin:0 }
-.options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr)); gap:10px; margin:12px 0 }
-.options label { display:flex; align-items:baseline; gap:9px; border:1px solid #cdd1e4; padding:12px; border-radius:10px; cursor:pointer }
-.options label:hover,.options label:has(:checked) { background:var(--violet); border-color:var(--blue) }
-.options input { accent-color:var(--blue) }
-textarea { display:block; width:100%; padding:12px; border:1px solid #c6cbde; border-radius:9px; margin:10px 0; resize:vertical }
-button { border:none; border-radius:9px; color:white; background:var(--blue); padding:9px 14px }
-.clear { background:none; color:var(--blue); padding:3px 0; font-size:13px }
-#message { color:var(--green) }
 @media(max-width:650px) {
   main { padding:13px }
   section,main>details { padding:14px }
@@ -71,6 +63,5 @@ button { border:none; border-radius:9px; color:white; background:var(--blue); pa
   .node { flex-basis:125px; padding:10px 6px; font-size:14px }
   .rank { gap:8px }
   h2 { font-size:19px }
-  textarea { font-size:16px }
 }
-@media print { main { padding:0 } #opinion,button,textarea,header a { display:none } .ask,.rank { break-inside:avoid } }
+@media print { main { padding:0 } .ask,.rank { break-inside:avoid } }
