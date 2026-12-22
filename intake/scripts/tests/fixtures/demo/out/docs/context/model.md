@@ -9,7 +9,7 @@
 | 字段 | 类型 | 必填 | 说明 | 出处 |
 | --- | --- | --- | --- | --- |
 | id | string | 是 | 主键 | D-006 |
-| phone | string(20) | 是 | 手机号，接收取书短信 | R-LOAN-07 |
+| phone | string(20) | 是 | 手机号，用于身份核验和另行授权的取书短信 | D-010、R-LOAN-07 |
 | created_at | datetime | 是 | 创建时间 | D-006 |
 
 ### book 图书
@@ -28,7 +28,7 @@
 | id | string | 是 | 主键 | D-006 |
 | reader_id | ref:reader | 是 | 借书的读者 | R-LOAN-01 |
 | book_id | ref:book | 是 | 借的图书 | R-LOAN-02 |
-| status | enum:LoanStatus | 是 | 当前状态 | S-LOAN-01 |
+| status | enum:LoanStatus | 是 | 当前状态 | R-LOAN-01 |
 | reserved_at | datetime | 是 | 预约时间，算 48 小时用 | R-LOAN-03 |
 | created_at | datetime | 是 | 创建时间 | D-006 |
 
@@ -47,7 +47,7 @@
 
 | 码 | 含义 | 出处 |
 | --- | --- | --- |
-| LOAN_LIMIT | 未结束的借阅单已达 3 张 | S-LOAN-02 |
-| BOOK_UNAVAILABLE | 可借库存为 0 | S-LOAN-03 |
-| FORBIDDEN | 当前角色不能做这个动作 | S-LOAN-06 |
-| LOAN_STATE_INVALID | 借阅单当前状态不允许这个动作 | S-LOAN-07 |
+| LOAN_LIMIT | 未结束的借阅单已达 3 张 | R-LOAN-01 |
+| BOOK_UNAVAILABLE | 可借库存为 0 | R-LOAN-02 |
+| FORBIDDEN | 当前角色不能做这个动作 | R-LOAN-04 |
+| LOAN_STATE_INVALID | 借阅单当前状态不允许这个动作 | R-LOAN-05 |

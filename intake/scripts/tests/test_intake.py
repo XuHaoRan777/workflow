@@ -1,4 +1,3 @@
-import importlib.util
 import io
 import json
 import shutil
@@ -9,21 +8,11 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
+from .. import intake
+
 SCRIPT_PATH = Path(__file__).parents[1] / "intake.py"
 FIXTURE = Path(__file__).parent / "fixtures" / "demo"
 TEMPLATE = Path(__file__).parents[3] / "template"
-
-
-def load_intake():
-    spec = importlib.util.spec_from_file_location("intake", SCRIPT_PATH)
-    module = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    sys.modules["intake"] = module  # dataclass 解析字符串注解时要按模块名找到它
-    spec.loader.exec_module(module)
-    return module
-
-
-intake = load_intake()
 
 
 def edit(path: Path, old: str, new: str) -> None:
@@ -41,7 +30,8 @@ class IntakeTestCase(unittest.TestCase):
         shutil.copytree(FIXTURE, self.root)
         self.context = self.root / "out" / "docs" / "context"
         self.target = self.tmp / "target"
-        edit(self.root / "pack.md", "F:/tmp/intake-demo-target", self.target.as_posix())
+        for name in ("pack.md", "confirmed.json"):
+            edit(self.root / name, "F:/tmp/intake-demo-target", self.target.as_posix())
 
     def codes(self, *, gate: bool = False, level: str = "错误") -> list[str]:
         issues = intake.run_checks(intake.Project(self.root), gate=gate)
@@ -317,19 +307,13 @@ class RenderTests(IntakeTestCase):
     def test_view_is_for_people(self) -> None:
         intake.write_views(intake.Project(self.root))
         page = (self.root / "view.html").read_text(encoding="utf-8")
-        self.assertLess(page.index('id="journey"'), page.index('id="red"'))
-        self.assertLess(page.index('id="red"'), page.index('id="flows"'))
-        self.assertIn('click n_1 &quot;#flow-LOAN&quot;', page)
-        self.assertIn('id="flow-LOAN"', page)
-        self.assertIn("classDef role0", page)
-        self.assertIn("legendbox", page)
-        self.assertIn("是→4".split("→")[0], page)
-        self.assertIn("class n_LOAN_3 red", page)
-        self.assertIn("stateDiagram-v2", page)
-        # 规则正文、场景、台账原文不进页面
-        self.assertNotIn("S-LOAN-10", page)
+        self.assertLess(page.index('id="journey"'), page.index('id="flow-LOAN"'))
+        self.assertIn('href="#flow-LOAN"', page)
+        self.assertIn('class="flow-graph', page)
+        self.assertIn("办理归还", page)
+        self.assertNotIn('href="#ask-D-', page)
+        self.assertNotIn("mermaid.min.js", page)
         self.assertNotIn("所有实体带 id 和 created_at", page)
-        self.assertNotIn("erDiagram", page)
         matrix = (self.root / "matrix.md").read_text(encoding="utf-8")
         self.assertIn("| 读者 | 取消(本人) | — | — | — |", matrix)
         self.assertIn("| 管理员 | 取书 | 归还 | — | — |", matrix)
@@ -344,8 +328,8 @@ class RenderTests(IntakeTestCase):
         self.assertIn(("删除", "D-003"), found)
 
     def test_confirm_writes_snapshot(self) -> None:
-        (self.root / "confirmed.json").unlink()
         with redirect_stdout(io.StringIO()):
+            self.assertEqual(intake.reopen(intake.Project(self.root), 4), 0)
             self.assertEqual(intake.confirm(intake.Project(self.root), "2026-12-09 10:00"), 0)
         project = intake.Project(self.root)
         self.assertEqual(project.confirmed_at, "2026-12-09 10:00")
@@ -362,7 +346,7 @@ class PackTests(IntakeTestCase):
     def run_pack(self) -> tuple[int, str]:
         buffer = io.StringIO()
         with redirect_stdout(buffer):
-            code = intake.pack(intake.Project(self.root), TEMPLATE, "2026-11-12")
+            code = intake.pack(intake.Project(self.root), TEMPLATE, "2026-11-12", authorized=True)
         return code, buffer.getvalue()
 
     def test_pack_rejects_changed_commitment_until_confirmed(self) -> None:
@@ -380,7 +364,14 @@ class PackTests(IntakeTestCase):
         self.assertFalse((self.root / "kickoff.md").exists())
         self.assertNotIn("已封存", (self.root / "ledger.md").read_text(encoding="utf-8"))
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(intake.confirm(intake.Project(self.root), "2026-12-16 10:00"), 0)
+            self.assertEqual(intake.confirm(intake.Project(self.root), "2026-12-16 10:00"), 1)
+            self.assertEqual(intake.reopen(intake.Project(self.root), 2), 0)
+            for path in self.context.glob("*.md"):
+                text = intake.read(path)
+                if "48 小时" in text:
+                    path.write_text(text.replace("48 小时", "24 小时"), encoding="utf-8")
+            for _ in (2, 3, 4):
+                self.assertEqual(intake.confirm(intake.Project(self.root), "2026-12-16 10:00"), 0)
         self.assertEqual(self.run_pack()[0], 0)
 
     def test_gate_checks_changed_flow_and_delegation_but_not_unrelated_edits(self) -> None:
@@ -388,7 +379,7 @@ class PackTests(IntakeTestCase):
         edit(path, "| 办理归还 | 10 |", "| 办理归还，检查有无破损 | 10 |")
         self.assertIn("confirmation-stale", self.codes(gate=True))
         edit(path, "| 办理归还，检查有无破损 | 10 |", "| 办理归还 | 10 |")
-        edit(self.root / "ledger.md", "所有实体带 id 和 created_at", "所有实体包含 id 和 created_at")
+        edit(self.root / "ledger.md", "用户明确目标并授权出包后", "获准写入目标目录后")
         self.assertEqual(self.codes(gate=True), [])
         edit(self.root / "ledger.md", "分页与排序默认值", "分页、排序和保存期限")
         self.assertIn("confirmation-stale", self.codes(gate=True))
@@ -408,17 +399,13 @@ class PackTests(IntakeTestCase):
                 intake.write_views(project)
                 diff = (self.root / "view.html").read_text(encoding="utf-8").split('id="diff"')[1]
                 self.assertIn(value, diff)
-                with redirect_stdout(io.StringIO()):
-                    self.assertEqual(intake.confirm(project, "2026-12-16 12:00"), 0)
-                self.assertFalse(intake.changes(project))
                 self.assertIn(value, (self.root / "view.html").read_text(encoding="utf-8"))
-                shutil.copyfile(FIXTURE / "confirmed.json", self.root / "confirmed.json")
 
-    def test_snapshot_additions_deletions_and_legacy_authorization(self) -> None:
+    def test_snapshot_additions_deletions_and_malformed_records(self) -> None:
         path = self.root / "confirmed.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         del data["items"]["AI 定范围"]
-        data["items"]["D-099"] = {"kind": "红线", "text": "已移除的承诺"}
+        data["items"]["D-099"] = {"kind": "红线", "text": "已移除的承诺", "stage": "2"}
         path.write_text(json.dumps(data), encoding="utf-8")
         self.assertEqual({row[0] for row in intake.changes(intake.Project(self.root))}, {"新增", "删除"})
         self.assertIn("confirmation-stale", self.codes(gate=True))

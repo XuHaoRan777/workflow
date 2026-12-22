@@ -2,22 +2,8 @@
 # -*- coding: utf-8 -*-
 """立项工具脚本。
 
-只做机械的事，不做业务判断：
-
-- new     从 `projects/_template/` 建一个项目文件夹。
-- check   引用完整性、流程图、红线、状态机、模型与单元的一致性；`--gate` 加上出包前的门。
-- render  生成给人看的 `view.html`（流程图、红线、变化）和给评审读的 `matrix.md`。
-- confirm 用户说"可以"时记一份快照 `confirmed.json`，之后 view.html 只列快照以来的变化。
-- pack    拷贝 `../template/`、叠加 `out/`、替换占位符、填 Backlog，跑模板校验器，通过后写开工提示词 `kickoff.md` 并封存台账。
-
-文件格式见 `formats/README.md`。
-
-用法：
-    python scripts/intake.py new <项目名>
-    python scripts/intake.py check <项目名> [--gate]
-    python scripts/intake.py render <项目名>
-    python scripts/intake.py confirm <项目名>
-    python scripts/intake.py pack <项目名>
+阶段产物由会话编写，脚本负责引用检查、离线评审、确认基线和授权出包。
+文件合同见 formats/README.md。命令行参数见 python scripts/intake.py --help。
 
 退出码 0 表示没有错误，1 表示有错误（提示不算）。
 """
@@ -25,7 +11,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
-import html
+import hashlib
 import json
 import re
 import shutil
@@ -55,9 +41,21 @@ TYPE_REF = re.compile(r"\b(enum|ref):([A-Za-z_][A-Za-z0-9_]*)")
 TAGS = {"用户要求", "建议采纳", "AI 定"}
 DECISION_STATUSES = {"已定", "待你定", "已撤回"}
 LEDGER_STATUSES = {"进行中", "已封存"}
-STAGES = {"1 流程与红线", "2 单元与线", "3 规则", "4 共享模型", "5 细化与出包"}
+STAGES = ("1 产品简报", "2 产品方案", "3 技术方案", "4 workflow 适配与启动")
+NEXT_STEPS = (
+    "先交付目标用户、核心价值和首版范围。用一句话写用户能感受到的变化，信息不足先标假设，只有影响方向判断时才追问。",
+    "先核对简报中的假设，按模块推演场景、流程分支与验收条件，内审后展示流程图和待定取舍。",
+    "根据已确认的产品行为提出技术方案、应用划分和主目录",
+    "适配 workflow，安排首批单元与验收，展示出包计划和目标路径",
+    "启动方案已确认，等待用户对目标目录明确授权出包",
+)
+REQUIRED_SECTIONS = (
+    ("brief.md", ("目标用户与问题", "核心价值", "首版范围")),
+    ("out/docs/context/product.md", ("定位", "商业与数据边界", "验收条件")),
+    ("out/docs/context/technical.md", ("应用与模块", "技术选型", "主目录", "契约与运行", "验证与风险")),
+)
 # 红线：AI 不能自己定，必须由用户定（内核第 3 节）。「一般」以外都是红线。
-CATEGORIES = {"一般", "钱", "权限", "状态", "不可逆", "承诺"}
+CATEGORIES = {"一般", "钱", "权限", "状态", "不可逆", "承诺", "数据", "外部授权"}
 # 「一般」规则里出现这些词时提示一下：可能是漏标的红线。只是提示，判断交给评审。
 LOOKS_RED = re.compile(r"\d+\s*元|扣点|退还|退款|退点|计费|价格|删除|清零|不可恢复")
 STEP_TYPES = {"动作", "判断", "结束"}
@@ -71,13 +69,6 @@ PLACEHOLDER_SECTIONS = {
     "PROJECT_VERIFICATION": "机器门",
     "CODE_QUALITY": "代码规范",
 }
-MERMAID_SOURCES = [
-    "https://registry.npmmirror.com/mermaid/10.9.1/files/dist/mermaid.min.js",
-    "https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js",
-    "https://unpkg.com/mermaid@10.9.1/dist/mermaid.min.js",
-]
-
-
 # ---------------------------------------------------------------------------
 # Markdown 解析
 # ---------------------------------------------------------------------------
@@ -211,7 +202,6 @@ class Project:
         self.findings: list[dict[str, str]] = []
         self.roles: list[str] = []
         self.role_rows: list[dict[str, str]] = []
-        self.has_main_flow = False
         self.journey: list[dict[str, str]] = []
         self.flows: list[dict] = []
         self.defaults: dict[str, dict[str, str]] = {}
@@ -228,6 +218,7 @@ class Project:
         self.deploy_modules: list[dict[str, str]] = []
         self.deploy_deps: list[dict[str, str]] = []
         self.env_files: dict[str, list[tuple[str, bool]]] = {}
+        self.output_files: list[Path] = []
         self.env_entries: list[dict[str, str]] = []
         self.config_rows: list[dict[str, str]] = []
         self.test_isolation = ""
@@ -236,6 +227,7 @@ class Project:
         self.checkpoints: list[dict[str, str]] = []
         self.specs: dict[str, dict] = {}
         self.pack: dict[str, str] = {}
+        self.through = 0
         self.confirmed_at = ""
         self.confirmed: dict[str, dict[str, str]] = {}
         self._load()
@@ -255,26 +247,62 @@ class Project:
 
     def _load(self) -> None:
         self._load_ledger()
+        self._load_confirmed()
+        # 退回上游时，下游旧稿留在磁盘，直到对应阶段再解析和复核。
+        if self.stage < 2:
+            return
+        self._list_output(self.out)
+        if any(i.code == "output-link" for i in self.issues):
+            return
         self._load_product()
         self._load_flows()
         self._load_defaults()
+        self._load_units()
         for path in sorted(self.context.glob("rules-*.md")):
             self._load_rules(path)
-        for path in sorted(self.context.glob("scenarios-*.md")):
-            self._load_scenarios(path)
-        self._load_model()
-        for path in sorted(self.context.glob("api-*.md")):
-            self._load_api(path)
         for path in sorted(self.context.glob("pages-*.md")):
             text = strip_comments(read(path))
             title = (sections(text, 1) or [(path.stem, "")])[0][0]
             self.pages.append({"file": self.rel(path), "title": title, "rows": first_rows(text)})
-        self._load_deploy()
-        self._load_env()
-        self._load_units()
-        self._load_specs()
-        self._load_pack()
-        self._load_confirmed()
+        if self.stage >= 3:
+            self._load_model()
+            self._load_deploy()
+            self._load_env()
+        if self.stage == 4:
+            for path in sorted(self.context.glob("scenarios-*.md")):
+                self._load_scenarios(path)
+            for path in sorted(self.context.glob("api-*.md")):
+                self._load_api(path)
+            self._load_specs()
+            self._load_pack()
+
+    def _list_output(self, path: Path) -> None:
+        """只接受规划文档和示例配置，禁止用 out/ 覆盖工作流脚本。"""
+        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+            self.err("output-link", self.rel(path), "出包内容不能包含链接或目录联接")
+            return
+        if path.is_dir():
+            for child in sorted(path.iterdir()):
+                self._list_output(child)
+            return
+        if not path.is_file():
+            return
+        rel = path.relative_to(self.out)
+        if path.name.startswith(".env") and path.name != ".env.example":
+            self.err("config", self.rel(path), "只允许 .env.example，不读取或复制其他环境文件")
+        elif any(part.startswith(".") for part in rel.parts[:-1]):
+            self.err("output", self.rel(path), "不能向隐藏目录出包")
+        elif (path.name == ".env.example" or
+              re.fullmatch(r"docs/(?:context|adr)/[^/]+\.md", rel.as_posix()) or
+              re.fullmatch(r"docs/work/[^/]+/(?:spec|plan)\.md", rel.as_posix())):
+            self.output_files.append(path)
+        else:
+            self.err("output", self.rel(path), "只允许规划文档、工作单元的 spec/plan 和配置模板")
+
+    @property
+    def stage(self) -> int:
+        name = self.header.get("阶段")
+        return STAGES.index(name) + 1 if name in STAGES else 0
 
     def _load_confirmed(self) -> None:
         path = self.root / "confirmed.json"
@@ -283,14 +311,18 @@ class Project:
         try:
             data = json.loads(read(path))
         except json.JSONDecodeError:
-            self.err("confirmed", "confirmed.json", "不是合法的 JSON；删掉后重新 confirm")
+            self.err("confirmed", "confirmed.json", "确认基线损坏，请核对原始记录")
             return
         if (not isinstance(data, dict) or not isinstance(data.get("at"), str)
+                or not data["at"].strip() or type(data.get("through")) is not int
+                or not 0 <= data["through"] <= 4
                 or not isinstance(data.get("items"), dict)
                 or not all(isinstance(v, dict) and isinstance(v.get("text"), str) and isinstance(v.get("kind"), str)
+                           and v.get("stage") in ("1", "2", "3", "4")
                            for v in data["items"].values())):
             self.err("confirmed", "confirmed.json", "确认快照格式无效，请恢复原快照后复核")
             return
+        self.through = data["through"]
         self.confirmed_at = data["at"].strip()
         self.confirmed = data["items"]
 
@@ -303,29 +335,66 @@ class Project:
         return result
 
     def snapshot(self) -> dict[str, dict[str, str]]:
-        """用户确认的范围。展示差异和出包门共用同一份快照。"""
-        items = {key: {"kind": "授权", "text": value} for key, value in self.authorizations().items()}
+        """按决定的归属阶段记录，后续补充技术字段、工作单元不改变产品基线。"""
+        items = {}
+
+        def save(stage, key, kind, text):
+            items[key] = {"stage": str(stage), "kind": kind, "text": text}
+
+        for key, value in self.authorizations().items():
+            save(1 if key == "AI 定范围" else 4, key, "授权", value)
+        brief = self.root / "brief.md"
+        if brief.is_file():
+            save(1, "brief.md", "产品简报", strip_comments(read(brief)).strip())
         for key in red_decisions(self):
             row = self.decisions[key]
-            items[key] = {"kind": "红线", "text": f"[{row.get('类别', '')}] {row.get('决定', '')}"}
+            save(2, key, "红线", f"[{row.get('类别', '')} · {row.get('标签', '')}] {row.get('决定', '')}")
+        used = {key for rule in self.rules.values() for key in rule["decisions"]}
+        for key, row in self.decisions.items():
+            if row.get("类别") == "一般" and row.get("状态") == "已定":
+                save(2 if key in used else 3, "决定-" + key, "决定", f"[{row.get('标签', '')}] {row.get('决定', '')}")
         for row in self.journey:
-            items[f"旅程-{row.get('步', '')}"] = {"kind": "全局旅程", "text": " ｜ ".join(row.get(k, "") for k in ("角色", "做什么", "模块", "下一步"))}
+            save(2, f"旅程-{row.get('步', '')}", "全局旅程",
+                 " ｜ ".join(row.get(k, "") for k in ("角色", "做什么", "模块", "下一步")))
         for flow in self.flows:
+            save(2, "模块-" + flow["code"], "业务模块", flow["name"])
             for row in flow["rows"]:
                 text = " ｜ ".join(row.get(k, "") for k in ("类型", "角色", "做什么", "下一步", "红线"))
                 if capabilities := split_list(row.get("能力", "")):
                     text += " ｜ 能力：" + "、".join(capabilities)
-                items[f"{flow['code']}-{row.get('步', '')}"] = {
-                    "kind": f"{flow['code']} 流程",
-                    "text": text,
-                }
+                save(2, f"{flow['code']}-{row.get('步', '')}", f"{flow['code']} 流程", text)
         for entry in self.env_entries:
-            items[f"配置-{entry['module']}-{entry['key']}"] = {
-                "kind": "配置",
-                "text": f"{entry['section'] or '-'} ｜ 凭据：{entry['secret'] or '-'} ｜ 缺失：{entry['missing'] or '-'} ｜ {entry['note']}",
-            }
+            save(3, f"配置-{entry['module']}-{entry['key']}", "配置",
+                 f"{entry['section'] or '-'} ｜ 凭据：{entry['secret'] or '-'} ｜ 缺失：{entry['missing'] or '-'} ｜ {entry['note']}")
         for row in self.capabilities:
-            items[f"能力-{row.get('能力', '')}"] = {"kind": "能力", "text": "初版" if row.get("初版") == "是" else "初版之后"}
+            save(2, f"能力-{row.get('能力', '')}", "能力",
+                 ("初版" if row.get("初版") == "是" else "初版之后") + " ｜ " + row.get("规则", ""))
+        for path in self.output_files:
+            if path.name == ".env.example":
+                if self.stage >= 3:
+                    save(3, self.rel(path), "配置模板", hashlib.sha256(read(path).encode()).hexdigest())
+                continue
+            if path == self.context / "flows.md":
+                continue  # 以上按步骤比较，避免把一处变化列两次。
+            text = strip_comments(read(path)).strip()
+            key = self.rel(path)
+            if path.parent == self.context and path.name.startswith("rules-"):
+                enum = re.compile(r"^- 枚举[：:].*$", re.MULTILINE)
+                save(2, key, "业务规则", enum.sub("", text))
+                save(3, key + "#枚举", "枚举映射", "\n".join(enum.findall(text)))
+            elif path.parent == self.context and (path.name in {"product.md", "defaults.md"} or path.name.startswith("pages-")):
+                save(2, key, "产品方案", text)
+            elif path.parent == self.out / "docs/adr" or path.name in {"technical.md", "model.md", "deploy.md"}:
+                save(3, key, "技术方案", text)
+            else:
+                save(4, key, "启动计划", text)
+        for key, value in self.pack.items():
+            if key not in {"PROJECT_BOUNDARIES", "STANDING_AUTHORIZATION"}:
+                save(4, PLACEHOLDER_SECTIONS.get(key, key), "出包", value)
+        for row in self.units:
+            save(4, "单元-" + row.get("顺序", ""), "工作单元", " ｜ ".join(row.values()))
+        for i, row in enumerate(self.checkpoints, 1):
+            save(4, f"人工查看点-{i}", "启动计划", " ｜ ".join(row.values()))
         return items
 
     def _load_ledger(self) -> None:
@@ -337,6 +406,8 @@ class Project:
         head = text.split("\n## ", 1)[0]
         for key in ("状态", "阶段", "下一步", "AI 定范围", "出包"):
             self.header[key] = unquote(bullet(head, key) or "")
+        if self.stage < 2:
+            return
         for row in first_rows(section(text, 2, "决定")):
             decision_id = unquote(row.get("ID", ""))
             if not DECISION_ID.fullmatch(decision_id):
@@ -355,7 +426,6 @@ class Project:
         text = strip_comments(read(path))
         self.role_rows = first_rows(section(text, 2, "角色"))
         self.roles = [row.get("角色", "") for row in self.role_rows if row.get("角色")]
-        self.has_main_flow = any(title.startswith("主流程") for title, _ in sections(text, 2))
 
     def _load_flows(self) -> None:
         path = self.context / "flows.md"
@@ -524,8 +594,8 @@ class Project:
     def _load_env(self) -> None:
         if not self.out.is_dir():
             return
-        for path in sorted(self.out.rglob("*")):
-            if not (path.is_file() and path.name.startswith(".env") and path.name.endswith(".example")):
+        for path in self.output_files:
+            if path.name != ".env.example":
                 continue
             keys: list[tuple[str, bool]] = []
             comments: list[str] = []
@@ -545,6 +615,8 @@ class Project:
                 match = ENV_KEY.match(line)
                 if match:
                     key = match.group(1)
+                    if line[match.end():].strip():
+                        self.err("config", self.rel(path), f"{key} 的值须留空，只在目标项目填写实际值")
                     keys.append((key, any(ENV_ATTR.match(comment) for comment in comments)))
                     attr = next((m for m in (ENV_ATTR_PARTS.match(c) for c in comments) if m), None)
                     self.env_entries.append({
@@ -552,6 +624,8 @@ class Project:
                         "secret": attr.group(1) if attr else "", "missing": attr.group(2) if attr else "",
                         "note": attr.group(3) if attr else "", "comments": "\n".join(comments),
                     })
+                elif line.strip():
+                    self.err("config", self.rel(path), "配置模板只允许空值键、注释和空行")
                 comments = []
             self.env_files[self.rel(path)] = keys
 
@@ -561,6 +635,8 @@ class Project:
             return
         text = strip_comments(read(path))
         self.capabilities = first_rows(section(text, 2, "能力"))
+        if self.stage < 4:
+            return
         self.units = first_rows(section(text, 2, "单元"))
         self.checkpoints = first_rows(section(text, 2, "人工查看点"))
 
@@ -604,7 +680,7 @@ class Project:
 # ---------------------------------------------------------------------------
 
 
-def run_checks(project: Project, *, gate: bool = False) -> list[Issue]:
+def run_checks(project: Project, *, gate: bool = False, confirming: bool = False) -> list[Issue]:
     issues = list(project.issues)
 
     def err(code: str, where: str, message: str) -> None:
@@ -613,16 +689,21 @@ def run_checks(project: Project, *, gate: bool = False) -> list[Issue]:
     def hint(code: str, where: str, message: str) -> None:
         issues.append(Issue("提示", code, where, message))
 
-    _check_ledger(project, err, hint, gate)
-    _check_flows(project, err, hint)
-    _check_rules(project, err, hint)
-    _check_scenarios(project, err, hint)
-    _check_model(project, err, hint)
-    _check_api(project, err)
-    _check_pages(project, err)
-    _check_deploy_env(project, err, hint)
-    _check_units(project, err, hint)
-    if gate:
+    _check_ledger(project, err, hint, gate or confirming)
+    if project.stage >= 2:
+        _check_flows(project, err, hint)
+        _check_rules(project, err, hint)
+        _check_pages(project, err)
+        _check_units(project, err, hint)
+    if project.stage >= 3:
+        _check_model(project, err, hint)
+        _check_deploy_env(project, err, hint)
+    if project.stage == 4:
+        _check_scenarios(project, err, hint)
+        _check_api(project, err)
+    if gate or confirming:
+        _check_approval(project, err, packing=gate)
+    if gate or (confirming and project.stage == 4):
         _check_gate(project, err)
     return issues
 
@@ -631,17 +712,43 @@ def _known_roles(project: Project) -> set[str]:
     return set(project.roles) | BUILTIN_ROLES
 
 
+def _check_questions(project: Project, err) -> None:
+    """同一候选可以影响多个步骤，但只有一份用户看得懂的解释。"""
+    waiting = {key for key, row in project.decisions.items() if row.get("状态") == "待你定"}
+    linked = {key for flow in project.flows for row in flow["rows"]
+              for key in DECISION_ID.findall(row.get("红线", ""))}
+    seen = set()
+    for title, body in project.pending:
+        key, _, question = title.partition(" ")
+        if key not in waiting or not question.strip() or key in seen:
+            err("question", "ledger.md", f"「{title}」须以唯一待定编号和问题标题开头")
+            continue
+        seen.add(key)
+        for field in ("情境", "选项 A", "选项 B", "建议", "影响"):
+            if (bullet(body, field) or "").strip() in EMPTY_CELLS:
+                err("question", "ledger.md", f"{key} 缺少「{field}」")
+    for key in sorted(waiting - seen):
+        err("question", "ledger.md", f"{key} 缺少配套的「待你定」情境与选项")
+    for key in sorted(waiting - linked):
+        err("question", "out/docs/context/flows.md", f"{key} 未关联任何业务步骤，无法定位待决定的环节")
+
+
 def _check_ledger(project: Project, err, hint, gate: bool) -> None:
     if not project.header:
         return
     if project.header.get("状态") not in LEDGER_STATUSES:
         err("ledger", "ledger.md", f"状态应为 {'、'.join(sorted(LEDGER_STATUSES))}")
-    if project.header.get("阶段") not in STAGES:
-        err("ledger", "ledger.md", f"阶段应为 {'、'.join(sorted(STAGES))}")
+    for field in ("下一步", "出包"):
+        if not project.header.get(field):
+            err("ledger", "ledger.md", f"缺少「{field}」")
+    if not project.stage:
+        err("ledger", "ledger.md", f"阶段应为 {'、'.join(STAGES)}")
+    elif project.stage != min(project.through + 1, 4):
+        err("stage-order", "ledger.md", "当前阶段与确认记录不一致，请从上一份已确认成果接续，不能手动跳阶段")
     pending = 0
     for decision_id, row in project.decisions.items():
-        if row.get("标签") not in TAGS:
-            err("ledger-row", "ledger.md", f"{decision_id} 的标签应为 {'、'.join(sorted(TAGS))}")
+        if row.get("标签") not in TAGS | {"候选"}:
+            err("ledger-row", "ledger.md", f"{decision_id} 的标签应为 {'、'.join(sorted(TAGS | {'候选'}))}")
         status = row.get("状态")
         if status not in DECISION_STATUSES:
             err("ledger-row", "ledger.md", f"{decision_id} 的状态应为 {'、'.join(sorted(DECISION_STATUSES))}")
@@ -650,9 +757,16 @@ def _check_ledger(project: Project, err, hint, gate: bool) -> None:
             err("ledger-row", "ledger.md", f"{decision_id} 的类别应为 {'、'.join(sorted(CATEGORIES))}")
         elif category != "一般" and row.get("标签") == "AI 定" and status != "已撤回":
             err("red-line", "ledger.md", f"{decision_id} 是红线（{category}），不能标 AI 定：问用户")
+        if status != "已撤回" and (status == "待你定") != (row.get("标签") == "候选"):
+            err("ledger-row", "ledger.md", f"{decision_id} 待定时用候选，已定时须有实际决定依据")
+        if status == "已定" and row.get("标签") == "AI 定" and project.header.get("AI 定范围") == "无":
+            err("delegation", "ledger.md", f"{decision_id} 标为 AI 定，但用户保留了决定权")
+        if status != "已撤回" and row.get("决定", "") in EMPTY_CELLS:
+            err("ledger-row", "ledger.md", f"{decision_id} 缺少决定内容")
         pending += status == "待你定"
+    _check_questions(project, err)
     if pending or project.pending:
-        message = f"还有待你定的决定：表里 {pending} 条，「待你定」小节 {len(project.pending)} 条"
+        message = f"还有 {pending} 项待你决定，按模块查看流程图中的黄色标记"
         (err if gate else hint)("ledger-pending", "ledger.md", message)
     opened = [row.get("ID", "?") for row in project.findings if row.get("状态", "").strip() != "关"]
     if opened:
@@ -691,14 +805,17 @@ def _unique_rows(rows, field, label, code, where, err):
 
 def _check_flows(project: Project, err, hint) -> None:
     where = "out/docs/context/flows.md"
-    if project.has_main_flow:
-        hint("flow", "out/docs/context/product.md", "「主流程」已移到 flows.md 的「全局旅程」，删掉 product.md 里的这一节")
     roles = _known_roles(project)
     codes = {flow["code"] for flow in project.flows}
     capabilities = {row.get("能力", "") for row in project.capabilities}
     steps = _unique_rows(project.journey, "步", "全局旅程", "flow", where, err)
     for row in project.journey:
         label_ = f"全局旅程第 {row.get('步', '?')} 步"
+        role = role_base(row.get("角色", ""))
+        if role not in roles:
+            err("role-undefined", where, f"{label_} 需要已登记的角色：{role or '空'}")
+        if row.get("做什么", "") in EMPTY_CELLS:
+            err("flow", where, f"{label_} 缺少动作说明")
         module = row.get("模块", "").strip()
         if module not in EMPTY_CELLS and module not in codes:
             err("flow", where, f"{label_} 的模块 {module} 没有对应的模块流程")
@@ -719,14 +836,16 @@ def _check_flows(project: Project, err, hint) -> None:
             if kind not in STEP_TYPES:
                 err("flow", where, f"{label_} 的类型应为 {'、'.join(sorted(STEP_TYPES))}")
             role = role_base(row.get("角色", ""))
-            if role not in EMPTY_CELLS and role not in roles:
-                err("role-undefined", where, f"{label_} 用到未登记的角色：{role}")
+            if role not in roles:
+                err("role-undefined", where, f"{label_} 需要已登记的角色：{role or '空'}")
+            if row.get("做什么", "") in EMPTY_CELLS:
+                err("flow", where, f"{label_} 缺少可观察的动作或结果")
             targets = _flow_targets(row.get("下一步", ""))
             if kind == "结束" and targets:
                 err("flow", where, f"{label_} 是结束，不应有下一步")
             if kind in {"动作", "判断"} and not targets:
                 err("flow", where, f"{label_} 没有下一步；流程到这里就停的话，类型写「结束」")
-            if kind == "判断" and len(targets) < 2:
+            if kind == "判断" and (len(targets) < 2 or any(not label for label, _ in targets)):
                 err("flow", where, f"{label_} 是判断，至少两个分支（写法 `是→3、否→5`）")
             edges[step] = []
             for _, target in targets:
@@ -777,6 +896,8 @@ def _check_rules(project: Project, err, hint) -> None:
             err("rule-category", where, f"{rule_id} 的类别应为 {'、'.join(sorted(CATEGORIES))}")
         if not (rule["decisions"] or rule["defaults"] or rule["ai"]):
             err("rule-decision", where, f"{rule_id} 的「决定」应写决定号、通用默认号（G-NN）或 `AI 定`")
+        if rule["ai"] and project.header.get("AI 定范围") == "无":
+            err("delegation", where, f"{rule_id} 标为 AI 定，但用户保留了决定权")
         for default_id in rule["defaults"]:
             if default_id not in project.defaults:
                 err("rule-decision", where, f"{rule_id} 指向不存在的通用默认 {default_id}")
@@ -785,12 +906,15 @@ def _check_rules(project: Project, err, hint) -> None:
             decision = project.decisions.get(decision_id)
             if decision is None:
                 err("rule-decision", where, f"{rule_id} 指向不存在的 {decision_id}")
+            elif project.stage == 2 and decision.get("状态") == "待你定" and decision.get("标签") == "候选":
+                hint("rule-candidate", where, f"{rule_id} 基于待选方案 {decision_id}，确认前仍是草案")
+                backed |= decision.get("类别") == category  # 只供预览，确认仍拒绝未定项。
             elif decision.get("状态") != "已定":
                 err("rule-decision", where, f"{rule_id} 指向的 {decision_id} 状态是「{decision.get('状态')}」")
-            elif decision.get("标签") != "AI 定":
+            elif decision.get("标签") in {"用户要求", "建议采纳"} and decision.get("类别") == category:
                 backed = True
         if category in CATEGORIES - {"一般"} and not backed:
-            err("red-line", where, f"{rule_id} 是红线（{category}），要指向用户定过的决定（用户要求或建议采纳），不能只靠 AI 定或通用默认")
+            err("red-line", where, f"{rule_id} 是红线（{category}），需要同类别的用户要求或用户采纳的建议")
         if category == "一般" and LOOKS_RED.search(rule["text"]):
             hint("red-line", where, f"{rule_id} 标的是「一般」，但写到了钱或删除：确认不是红线")
     roles = _known_roles(project)
@@ -882,6 +1006,8 @@ def _check_source(project: Project, cell: str, where: str, label: str, err) -> N
     for item in ids:
         if item not in project.decisions and item not in project.rules and item not in project.scenarios:
             err("model-source", where, f"{label} 的出处 {item} 不存在")
+        elif item in project.decisions and project.decisions[item].get("状态") != "已定":
+            err("model-source", where, f"{label} 的出处 {item} 不是有效决定")
 
 
 def _check_model(project: Project, err, hint) -> None:
@@ -964,10 +1090,17 @@ def _check_deploy_env(project: Project, err, hint) -> None:
             if not has_attr:
                 err("env-attr", file, f"{key} 上方缺属性注释（# 凭据：是|否；缺失：启动失败|用默认值|功能关闭；说明）")
     where = "out/docs/context/deploy.md"
+    declared = set()
     for row in project.deploy_modules:
         template = unquote(row.get("配置模板", ""))
-        if template not in EMPTY_CELLS and not (project.out / template).is_file():
-            err("deploy", where, f"模块「{row.get('模块', '')}」的配置模板不存在：out/{template}")
+        if template in EMPTY_CELLS:
+            continue
+        if f"out/{template}" not in project.env_files or template in declared:
+            err("deploy", where, f"模块「{row.get('模块', '')}」的配置模板不存在或重复：out/{template}")
+        declared.add(template)
+    for path in project.env_files:
+        if path.removeprefix("out/") not in declared:
+            err("deploy", path, "未在部署模块表中声明的配置模板")
     for row in project.deploy_deps:
         for key in split_list(row.get("配置键", "").replace("`", "")):
             if key not in all_keys:
@@ -992,8 +1125,8 @@ def _check_config(project: Project, err, hint) -> None:
         if source in EMPTY_CELLS:
             err("config", where, f"配置键 {key} 没写出处")
         for ref in ID_IN_TEXT.findall(source):
-            if ref.startswith("D-") and ref not in project.decisions:
-                err("config", where, f"配置键 {key} 的出处 {ref} 不存在")
+            if ref.startswith("D-") and project.decisions.get(ref, {}).get("状态") != "已定":
+                err("config", where, f"配置键 {key} 的出处 {ref} 不是有效决定")
             if ref.startswith("R-") and ref not in project.rules:
                 err("config", where, f"配置键 {key} 的出处 {ref} 不存在")
             if ref.startswith("G-") and ref not in project.defaults:
@@ -1043,6 +1176,8 @@ def _check_units(project: Project, err, hint) -> None:
         for rule_id in RULE_ID.findall(row.get("规则", "")):
             if rule_id not in project.rules:
                 err("units", where, f"能力「{row.get('能力', '')}」指向不存在的 {rule_id}")
+    if project.stage < 4:
+        return
     orders: dict[str, dict[str, str]] = {}
     covered: set[str] = set()
     for row in project.units:
@@ -1101,6 +1236,8 @@ def _check_units(project: Project, err, hint) -> None:
         for number, tag, text in spec["acs"]:
             if tag not in TAGS:
                 err("spec", spec["where"], f"{number} 的标签应为 {'、'.join(sorted(TAGS))}")
+            if tag == "AI 定" and project.header.get("AI 定范围") == "无":
+                err("delegation", spec["where"], f"{number} 标为 AI 定，但用户保留了决定权")
             cited = SCENARIO_ID.findall(text)
             for scenario_id in cited:
                 if scenario_id not in project.scenarios:
@@ -1139,37 +1276,68 @@ def _check_cycles(prerequisites: dict[str, list[str]], where: str, err) -> None:
             return
 
 
-def _check_gate(project: Project, err) -> None:
+def _check_approval(project: Project, err, *, packing: bool) -> None:
+    stage = 4 if packing else project.stage
     if project.header.get("状态") == "已封存":
-        err("gate", "ledger.md", "已封存的项目不再出包")
-    if project.header.get("AI 定范围", "") in {"", "未确认"}:
-        err("gate", "ledger.md", "「AI 定范围」还没和用户确认（没有就写 无）")
-    if not project.confirmed_at:
-        err("gate", "confirmed.json", "用户还没说过可以（confirm 没跑过）")
-    elif delta := changes(project):
+        err("gate", "ledger.md", "已封存的项目不可再确认或出包")
+    if project.header.get("AI 定范围", "") in {"", "-", "—", "未确认"}:
+        err("gate", "ledger.md", "请在简报附注中写明「AI 定范围」，没有授权就写「无」")
+    if packing and (project.stage != 4 or project.through != 4):
+        err("gate", "confirmed.json", "必须逐阶段认可简报、产品、技术和启动计划，才能出包")
+    through = 4 if packing else stage - 1
+    if through > 0 and (delta := changes(project, through=through)):
         summary = "、".join(f"{action} {key}" for action, _, key, _ in delta[:6])
+        first = min(int(item["stage"]) for items in (project.confirmed, project.snapshot())
+                    for _, _, key, _ in delta if (item := items.get(key)))
         err("confirmation-stale", "confirmed.json",
-            f"确认后有 {len(delta)} 处变化（{summary}）。先 render，只请用户核对变化，同意后再 confirm")
+            f"已确认成果有 {len(delta)} 处变化（{summary}）。用 reopen 回到第 {first} 阶段，只复核受影响内容")
+
+    for name, titles in REQUIRED_SECTIONS[:stage]:
+        path = project.root / name
+        text = strip_comments(read(path)) if path.is_file() else ""
+        blocks = dict(sections(text, 2))
+        for title in titles:
+            body = blocks.get(title, "").strip()
+            if not body or body in {"-", "待填写", "待补充"} or re.fullmatch(r"<[^>]*>", body):
+                err("stage-content", name, f"请完成「{title}」")
+    if stage >= 2:
+        if not any(role not in EMPTY_CELLS | BUILTIN_ROLES for role in project.roles):
+            err("stage-content", "out/docs/context/product.md", "需要实际的使用角色")
+        if not project.journey or not project.flows or any(not flow["rows"] for flow in project.flows):
+            err("stage-content", "out/docs/context/flows.md", "需要全局旅程和各模块的实际步骤")
+        if not any(row.get("初版") == "是" for row in project.capabilities):
+            err("stage-content", "units.md", "还没有首版能力")
+        for row in project.capabilities:
+            if row.get("初版") == "是" and not RULE_ID.search(row.get("规则", "")):
+                err("stage-content", "units.md", f"首版能力「{row.get('能力')}」没有对应的产品规则")
+        if not project.rules or any(not r["text"] for r in project.rules.values()):
+            err("stage-content", "out/docs/context/rules-*.md", "需要可核对的业务规则")
+    if stage >= 3:
+        if not project.deploy_modules or any(row.get("模块", "") in EMPTY_CELLS for row in project.deploy_modules):
+            err("stage-content", "out/docs/context/deploy.md", "技术方案需要列出实际应用模块")
+        if project.entities and not project.model_entities:
+            err("stage-content", "out/docs/context/model.md", "业务实体缺少共享模型")
+        if project.env_entries and not project.test_isolation:
+            err("gate", "out/docs/context/deploy.md", "有配置键时必须说明测试隔离")
+
+
+def _check_gate(project: Project, err) -> None:
     for name, present in (
-        ("out/docs/context/product.md", bool(project.roles)),
-        ("out/docs/context/flows.md", bool(project.flows)),
-        ("out/docs/context/defaults.md", bool(project.defaults)),
-        ("out/docs/context/rules-*.md", bool(project.rules)),
         ("out/docs/context/scenarios-*.md", bool(project.scenarios)),
-        ("out/docs/context/model.md", bool(project.model_entities)),
-        ("out/docs/context/deploy.md", bool(project.deploy_modules)),
         ("units.md", bool(project.units)),
     ):
         if not present:
             err("gate", name, "出包前必须有内容")
     if project.env_entries and not project.config_rows:
         err("gate", "out/docs/context/deploy.md", "「配置键」表出包前必须有内容")
-    if project.env_entries and not project.test_isolation:
-        err("gate", "out/docs/context/deploy.md", "「测试隔离」出包前必须写")
     if not project.specs:
         err("gate", "out/docs/work", "至少要有一个细化好的单元")
     for directory, spec in project.specs.items():
         unit_id = spec["id"] or directory
+        for name, label in (("spec.md", "> 状态"), ("plan.md", "- 工作单元状态")):
+            path = project.out / "docs" / "work" / directory / name
+            if path.is_file() and not re.search(rf"^{label}：`draft`\s*$", read(path), re.M):
+                err("gate", project.rel(path), "首批工作单元出包时必须为 draft，开工另行授权")
         facts = spec.get("facts", "")
         targets = [line for line in facts.splitlines() if line.startswith("- Promote ")]
         if not targets and facts != "- 无":
@@ -1213,212 +1381,6 @@ def _check_gate(project: Project, err) -> None:
 # ---------------------------------------------------------------------------
 
 
-def esc(text: str) -> str:
-    return html.escape(text, quote=True)
-
-
-def inline_md(text: str) -> str:
-    text = esc(text)
-    text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
-    text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
-    return re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<span class="lnk" title="\2">\1</span>', text)
-
-
-def html_table(header: list[str], rows: list[list[str]], cls: str = "") -> str:
-    head = "".join(f"<th>{inline_md(cell)}</th>" for cell in header)
-    body = "".join("<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows)
-    return f'<table class="{cls}"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
-
-
-def md_to_html(text: str) -> str:
-    """够预览用的 Markdown 转换：标题、表格、列表、引用、代码块、段落。"""
-    lines = strip_comments(text).splitlines()
-    out: list[str] = []
-    paragraph: list[str] = []
-    index = 0
-
-    def flush() -> None:
-        if paragraph:
-            out.append("<p>" + "<br>".join(inline_md(line) for line in paragraph) + "</p>")
-            paragraph.clear()
-
-    while index < len(lines):
-        line = lines[index]
-        if line.startswith("```"):
-            flush()
-            block: list[str] = []
-            index += 1
-            while index < len(lines) and not lines[index].startswith("```"):
-                block.append(lines[index])
-                index += 1
-            out.append("<pre>" + esc("\n".join(block)) + "</pre>")
-        elif line.strip().startswith("|"):
-            flush()
-            block = []
-            while index < len(lines) and lines[index].strip().startswith("|"):
-                block.append(lines[index])
-                index += 1
-            index -= 1
-            for header, rows in tables("\n".join(block)):
-                out.append(html_table(header, [[inline_md(row.get(key, "")) for key in header] for row in rows]))
-        elif re.match(r"#{1,6} +", line):
-            flush()
-            level = len(line) - len(line.lstrip("#"))
-            out.append(f"<h{min(level + 2, 6)}>{inline_md(line.lstrip('#').strip())}</h{min(level + 2, 6)}>")
-        elif re.match(r"\s*([-*]|\d+\.) +", line):
-            flush()
-            items: list[str] = []
-            while index < len(lines) and re.match(r"\s*([-*]|\d+\.) +", lines[index]):
-                items.append(re.sub(r"^\s*([-*]|\d+\.) +", "", lines[index]))
-                index += 1
-            index -= 1
-            out.append("<ul>" + "".join(f"<li>{inline_md(item)}</li>" for item in items) + "</ul>")
-        elif line.startswith(">"):
-            flush()
-            out.append(f"<blockquote>{inline_md(line.lstrip('> ').strip())}</blockquote>")
-        elif not line.strip():
-            flush()
-        else:
-            paragraph.append(line)
-        index += 1
-    flush()
-    return "\n".join(out)
-
-
-def mermaid(code: str) -> str:
-    return (
-        '<figure class="diagram"><figcaption><button type="button" data-zoom="out">缩小</button>'
-        '<button type="button" data-zoom="in">放大</button>'
-        '<button type="button" data-zoom="reset">原始大小</button>'
-        '<button type="button" data-zoom="full">全屏</button></figcaption>'
-        f'<pre class="mermaid">{esc(code)}</pre></figure>'
-    )
-
-
-def label(text: str) -> str:
-    return text.replace('"', "'").replace(":", "：").replace("\n", " ")
-
-
-def node_id(*parts: str) -> str:
-    return "n_" + "_".join(re.sub(r"\W", "_", part) for part in parts)
-
-
-def flow_names(project: Project) -> dict[str, str]:
-    return {flow["code"]: flow["name"] for flow in project.flows}
-
-
-def journey_diagram(project: Project) -> str:
-    """全局旅程：一步一个节点，点节点跳到对应的模块流程；角标是那个模块挂了几条红线。"""
-    if not project.journey:
-        return ""
-    names = flow_names(project)
-    red_count = {flow["code"]: sum(len(DECISION_ID.findall(row.get("红线", ""))) for row in flow["rows"]) for flow in project.flows}
-    lines = ["flowchart LR"]
-    steps = {row.get("步", ""): row for row in project.journey}
-    for step, row in steps.items():
-        module = row.get("模块", "").strip()
-        text = f"{step}. {row.get('做什么', '')}"
-        if row.get("角色", "").strip() not in EMPTY_CELLS:
-            text = f"{row.get('角色', '')}：" + text
-        if module in names:
-            text += f"<br/>{names[module]}" + (f" ⚑{red_count[module]}" if red_count.get(module) else "")
-        lines.append(f'    {node_id(step)}("{label(text)}")')
-        if module in names:
-            lines.append(f'    click {node_id(step)} "#flow-{module}" "看 {label(names[module])} 的流程"')
-            if red_count.get(module):
-                lines.append(f"    class {node_id(step)} red")
-    for step, row in steps.items():
-        for branch, target in _flow_targets(row.get("下一步", "")):
-            if target in steps:
-                arrow = f" -->|{label(branch)}| " if branch else " --> "
-                lines.append(f"    {node_id(step)}{arrow}{node_id(target)}")
-    lines.append("    classDef red stroke:#d92d20,stroke-width:2px")
-    return mermaid("\n".join(lines))
-
-
-def role_palette(project: Project) -> dict[str, str]:
-    """角色配色：同一个角色在所有图里同色，等于用颜色代替泳道。"""
-    colors = ["#2563eb", "#7c3aed", "#0891b2", "#c2410c", "#15803d", "#475569"]
-    roles = list(dict.fromkeys(project.roles + sorted(BUILTIN_ROLES)))
-    return {role: colors[index % len(colors)] for index, role in enumerate(roles)}
-
-
-def module_flow_diagram(project: Project, flow: dict) -> str:
-    """模块操作流程：一条主流程从上往下；角色用颜色分（图上方有图例），菱形是判断，胶囊是结束，双框是跳到别的模块，红框是挂了红线的步骤。"""
-    names = flow_names(project)
-    palette = role_palette(project)
-    code = flow["code"]
-    rows = {row.get("步", ""): row for row in flow["rows"]}
-    lines = ["flowchart TD"]
-    shapes = {"判断": ('{"', '"}'), "结束": ('(["', '"])')}
-    used_roles: list[str] = []
-    for step, row in rows.items():
-        kind = row.get("类型", "").strip()
-        role = role_base(row.get("角色", "")) or "-"
-        reds = DECISION_ID.findall(row.get("红线", ""))
-        text = row.get("做什么", "") + (f"<br/>⚑ {'、'.join(reds)}" if reds else "")
-        left, right = shapes.get(kind, ('["', '"]')) if kind != "动作" else ('["', '"]')
-        lines.append(f"    {node_id(code, step)}{left}{label(text)}{right}")
-        if role not in used_roles:
-            used_roles.append(role)
-        lines.append(f"    class {node_id(code, step)} role{used_roles.index(role)}")
-        if reds:
-            lines.append(f"    class {node_id(code, step)} red")
-    exits: set[str] = set()
-    for step, row in rows.items():
-        for branch, target in _flow_targets(row.get("下一步", "")):
-            if target in rows:
-                end = node_id(code, target)
-            elif target in names:
-                end = node_id("to", target)
-                if target not in exits:
-                    exits.add(target)
-                    lines.append(f'    {end}[["→ {label(names[target])}"]]')
-                    lines.append(f'    click {end} "#flow-{target}" "看 {label(names[target])} 的流程"')
-            else:
-                continue
-            arrow = f" -->|{label(branch)}| " if branch else " --> "
-            lines.append(f"    {node_id(code, step)}{arrow}{end}")
-    for index, role in enumerate(used_roles):
-        lines.append(f"    classDef role{index} stroke:{palette.get(role, '#475569')},stroke-width:1.5px")
-    lines.append("    classDef red stroke:#d92d20,stroke-width:2px")
-    return mermaid("\n".join(lines))
-
-
-def role_legend(project: Project) -> str:
-    palette = role_palette(project)
-    used = [role_base(row.get("角色", "")) for flow in project.flows for row in flow["rows"]]
-    items = "".join(
-        f'<span class="legend"><i style="background:{palette.get(role, "#475569")}"></i>{esc(role)}</span>'
-        for role in dict.fromkeys(role for role in used if role)
-    )
-    return f'<div class="legendbox">{items}<span class="legend"><i class="red"></i>有红线</span></div>' if items else ""
-
-
-def state_diagram(entity: Entity) -> str:
-    alias = {state.name: f"s{index}" for index, state in enumerate(entity.states)}
-    lines = ["stateDiagram-v2"]
-    for state in entity.states:
-        lines.append(f'    state "{label(state.name)}" as {alias[state.name]}')
-    created = False
-    for action in entity.actions:
-        if action.result not in alias:
-            continue
-        text = label(f"{action.name}（{'、'.join(action.roles)}）")
-        if not action.states:
-            lines.append(f"    [*] --> {alias[action.result]}: {text}")
-            created = True
-        for source in action.states:
-            if source in alias and source != action.result:
-                lines.append(f"    {alias[source]} --> {alias[action.result]}: {text}")
-    for state in entity.states:
-        if state.initial and not created:
-            lines.append(f"    [*] --> {alias[state.name]}")
-        if state.terminal:
-            lines.append(f"    {alias[state.name]} --> [*]")
-    return mermaid("\n".join(lines))
-
-
 def matrix_rows(project: Project, entity: Entity) -> tuple[list[str], list[tuple[str, list[list[str]]]]]:
     """返回 (列名, [(角色, 每列的动作列表)])。没列出的组合就是不允许。"""
     columns = [state.name for state in entity.states] or ["任何时候"]
@@ -1447,42 +1409,6 @@ def creation_actions(entity: Entity) -> list[str]:
     return [f"{action.name}（{'、'.join(action.roles)}）→ {action.result}" for action in entity.actions if not action.states]
 
 
-def er_diagram(project: Project) -> str:
-    if not project.model_entities:
-        return ""
-    lines = ["erDiagram"]
-    for name, entity in project.model_entities.items():
-        lines.append(f"    {name}")
-        for row in entity["fields"]:
-            for kind, target in TYPE_REF.findall(row.get("类型", "")):
-                if kind == "ref" and target in project.model_entities:
-                    lines.append(f'    {name} }}o--|| {target} : "{label(unquote(row.get("字段", "")))}"')
-    return mermaid("\n".join(lines))
-
-
-def unit_diagram(project: Project) -> str:
-    if not project.units:
-        return ""
-    groups: dict[str, list[dict[str, str]]] = {}
-    for row in project.units:
-        line = row.get("线", "").strip()
-        groups.setdefault("未排线" if line in EMPTY_CELLS else line, []).append(row)
-    lines = ["flowchart LR"]
-    for index, (line, rows) in enumerate(groups.items()):
-        lines.append(f'    subgraph g{index}["{label(line)}"]')
-        for row in rows:
-            directory = unquote(row.get("目录", ""))
-            suffix = "" if directory in EMPTY_CELLS else " · " + directory.split("-")[0] + "-" + directory.split("-")[1]
-            lines.append(f'        u{row.get("顺序", "")}["{label(row.get("顺序", "") + " " + row.get("目标", "") + suffix)}"]')
-        lines.append("    end")
-    orders = {row.get("顺序", "") for row in project.units}
-    for row in project.units:
-        for needed in split_list(row.get("前置", "")):
-            if needed in orders:
-                lines.append(f"    u{needed} --> u{row.get('顺序', '')}")
-    return mermaid("\n".join(lines))
-
-
 def render_matrix_md(project: Project) -> str:
     out = ["# 权限矩阵（生成，不手改）", "", "由 `scripts/intake.py render` 从各模块动作表生成。空格子就是不允许。", ""]
     for entity in project.entities:
@@ -1497,233 +1423,35 @@ def render_matrix_md(project: Project) -> str:
     return "\n".join(out)
 
 
-STYLE = """
-:root{--bg:#fbfaf7;--fg:#1f2328;--muted:#6a7078;--line:#dcd8cf;--card:#fff;--accent:#0b6e4f;--warn:#b54708;--bad:#b42318;--deny:#f3f1ec}
-@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#e6e3dc;--muted:#9aa0a6;--line:#33373c;--card:#1e2125;--accent:#5cc8a1;--warn:#f0a35e;--bad:#f2857b;--deny:#22262a}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
-nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 28px;display:flex;gap:18px;flex-wrap:wrap;font-size:14px}
-nav a{color:var(--muted);text-decoration:none}nav a:hover{color:var(--accent)}
-main{max-width:1120px;margin:0 auto;padding:24px 28px 80px}
-h1{font-size:26px;margin:8px 0 4px}h2{font-size:20px;margin:44px 0 12px;padding-top:12px;border-top:1px solid var(--line)}
-h2,h3{scroll-margin-top:52px}h3{font-size:16px;margin:26px 0 8px}h4,h5,h6{font-size:14px;margin:18px 0 6px}
-.meta{color:var(--muted);font-size:14px}.stats{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 14px}.stat b{font-size:18px;margin-right:6px}
-table{border-collapse:collapse;width:100%;margin:8px 0 14px;background:var(--card);font-size:14px}
-th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}th{background:var(--deny);font-weight:600}
-td.deny{background:var(--deny);color:var(--muted);text-align:center}
-code{font-family:Consolas,monospace;font-size:13px;background:var(--deny);padding:1px 5px;border-radius:4px}
-pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;font:13px/1.5 Consolas,monospace}
-pre.mermaid{text-align:center}body.no-mermaid pre.mermaid{text-align:left}
-figure.diagram{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin:10px 0;overflow:auto}
-figure.diagram figcaption{display:flex;gap:12px;justify-content:flex-end;font-size:13px;color:var(--muted);margin-bottom:8px}
-figure.diagram figcaption button{font:inherit;cursor:pointer;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:2px 10px}
-figure.diagram figcaption button:hover{border-color:var(--accent);color:var(--accent)}
-figure.diagram svg{max-width:none;height:auto}
-figure.diagram pre.mermaid{margin:0}
-.note{display:none;color:var(--warn);font-size:13px}body.no-mermaid .note{display:block}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:10px 0}
-.card.ask{border-left:4px solid var(--warn)}.card h3{margin-top:0}
-.badge{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;border:1px solid var(--line);color:var(--muted);margin-left:6px}
-.badge.human{color:var(--warn);border-color:var(--warn)}.badge.bad{color:var(--bad);border-color:var(--bad)}.badge.ok{color:var(--accent);border-color:var(--accent)}
-details{background:var(--card);border:1px solid var(--line);border-radius:8px;margin:8px 0;padding:0 14px}
-summary{cursor:pointer;padding:9px 0;font-weight:600}details[open]{padding-bottom:12px}
-blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid var(--line);color:var(--muted)}
-.legendbox{display:flex;gap:16px;flex-wrap:wrap;margin:6px 0 10px}.legend{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}.legend i{display:inline-block;width:14px;height:3px;border-radius:2px}.legend i.red{background:#d92d20}
-ul{margin:6px 0;padding-left:22px}.lnk{color:var(--accent)}.issue-错误{color:var(--bad)}.issue-提示{color:var(--warn)}
-"""
-
-
-def changes(project: Project) -> list[tuple[str, str, str, str]]:
+def changes(project: Project, *, through: int | None = None) -> list[tuple[str, str, str, str]]:
     """上次 confirm 以来给人看的那层变了什么：(变化, 类, 编号, 现在的内容)。没确认过返回空。"""
     if not project.confirmed_at:
         return []
-    now = project.snapshot()
+    # 尚未评审过的整个阶段不是「改动」。回退后保留基线供比较，不沿用批准。
+    if through is None:
+        last = max((int(v["stage"]) for v in project.confirmed.values()), default=0)
+        through = min(last, project.stage)
+    now = {key: value for key, value in project.snapshot().items() if int(value["stage"]) <= through}
+    previous = {key: value for key, value in project.confirmed.items() if int(value["stage"]) <= through}
     found = []
     for key, item in now.items():
-        old = project.confirmed.get(key)
+        old = previous.get(key)
         if old is None:
             found.append(("新增", item["kind"], key, item["text"]))
         elif old != item:
             found.append(("改动", item["kind"], key, item["text"]))
-    for key, item in project.confirmed.items():
+    for key, item in previous.items():
         if key not in now:
             found.append(("删除", item.get("kind", ""), key, item.get("text", "")))
     return found
 
 
 def render_html(project: Project, issues: list[Issue], now: str) -> str:
-    """给人看的页面：待你定、全局旅程、红线、变化、模块流程；状态图和权限矩阵折叠在最后。规则正文、场景、台账不进页面。"""
-    name = project.pack.get("项目名") or project.root.name
-    if name.startswith("<"):
-        name = project.root.name
-    pending_rows = [(key, row) for key, row in project.decisions.items() if row.get("状态") == "待你定"]
-    errors = [issue for issue in issues if issue.level == "错误"]
-    reds = red_decisions(project)
-    node_of: dict[str, list[str]] = {}
-    for flow in project.flows:
-        for row in flow["rows"]:
-            for decision_id in DECISION_ID.findall(row.get("红线", "")):
-                link = f'<a href="#flow-{esc(flow["code"])}">{esc(flow["code"])} 第 {esc(row.get("步", ""))} 步</a>'
-                node_of.setdefault(decision_id, []).append(link)
-    diff = changes(project)
-    parts: list[str] = []
-    add = parts.append
-
-    add(f"<h1>{esc(name)}</h1>")
-    confirmed = f"上次确认：{esc(project.confirmed_at)}" if project.confirmed_at else "还没确认过"
-    add(
-        f'<div class="meta">阶段：{esc(project.header.get("阶段", "?"))} · {confirmed}'
-        f" · 生成于 {esc(now)} · 本页由脚本生成，只读</div>"
-    )
-    initial = sum(row.get("初版") == "是" for row in project.capabilities)
-    stats = [
-        (len(pending_rows) + len(project.pending), "条待你定"),
-        (len(reds), "条红线"),
-        (len(diff), "处变化"),
-        (len(project.flows), "个模块流程"),
-        (initial, f"项初版能力（共 {len(project.capabilities)} 项）"),
-        (len(errors), "个检查错误"),
-    ]
-    add('<div class="stats">' + "".join(f'<div class="stat"><b>{n}</b>{esc(t)}</div>' for n, t in stats) + "</div>")
-    for key, value in project.authorizations().items():
-        add(f'<p><strong>{esc(key)}</strong>　{esc(value or "未确认")}</p>')
-
-    if project.pending or pending_rows:
-        add('<h2 id="ask">待你定</h2>')
-        for title, body in project.pending:
-            add(f'<div class="card ask"><h3>{inline_md(title)}</h3>{md_to_html(body)}</div>')
-        listed = " ".join(title for title, _ in project.pending)
-        for key, row in pending_rows:
-            if key not in listed:
-                add(f'<div class="card ask"><h3>{esc(key)} {inline_md(row.get("决定", ""))}</h3></div>')
-
-    if errors:
-        add(f'<h2 id="check">检查错误</h2><div class="meta">{len(errors)} 个，交给 AI 修；提示不在这里列。</div><ul>')
-        for issue in errors[:30]:
-            add(f'<li class="issue-错误">{esc(issue.where)}：{esc(issue.message)}</li>')
-        add("</ul>")
-
-    if project.journey:
-        add('<h2 id="journey">全局旅程</h2>')
-        add('<div class="meta">点节点跳到那个模块的流程；红框和 ⚑ 表示那个模块有要你定的红线。</div>')
-        add(journey_diagram(project))
-        add('<div class="note">图表库没加载到（要联网），上面显示的是图的源码。</div>')
-
-    if reds:
-        add('<h2 id="red">红线</h2>')
-        add('<div class="meta">钱、权限、状态流转、不可逆操作、对用户承诺的数字。这些 AI 不能替你定；其余规则由 AI 定、评审查。</div>')
-        rows = []
-        for key in reds:
-            row = project.decisions[key]
-            where = "、".join(node_of.get(key, [])) or '<span class="issue-提示">没挂到流程上</span>'
-            rows.append([f"<code>{esc(key)}</code>", esc(row.get("类别", "")), inline_md(row.get("决定", "")), esc(row.get("标签", "")), where])
-        add(html_table(["ID", "类别", "定了什么", "标签", "在哪一步"], rows))
-
-    if project.env_entries:
-        add('<h2 id="config">配置</h2>')
-        add('<div class="meta">每个模块一份 .env.example，你按它建 .env 填值。这里只放环境之间不同的东西：连接、密钥、外部地址、外部服务开关。'
-            '业务数据、能写成常量的调参、只给测试的键都不该在这里；看到了就说。</div>')
-        groups: dict[str, list[dict[str, str]]] = {}
-        for entry in project.env_entries:
-            groups.setdefault(entry["file"], []).append(entry)
-        for file, entries in groups.items():
-            add(f"<h3>{esc(file)}</h3>")
-            body = [[esc(e["section"] or "-"), f"<code>{esc(e['key'])}</code>", esc(e["secret"]), esc(e["missing"]), esc(e["note"])] for e in entries]
-            add(html_table(["段", "键", "凭据", "缺失时", "说明"], body))
-
-    if project.confirmed_at:
-        add('<h2 id="diff">上次确认后的变化</h2>')
-        if diff:
-            body = [[esc(action), esc(kind), f"<code>{esc(key)}</code>",
-                     inline_md(project.confirmed.get(key, {}).get("text", "—")),
-                     inline_md(text) if action != "删除" else "—"] for action, kind, key, text in diff]
-            add(html_table(["变化", "类", "编号", "上次确认", "现在"], body))
-        else:
-            add('<div class="meta">没有变化。</div>')
-
-    if project.flows:
-        add('<h2 id="flows">模块流程</h2>')
-        add('<div class="meta">颜色是角色；菱形是判断，胶囊是结束，双框是跳到别的模块；红框是挂了红线的步骤。</div>')
-        add(role_legend(project))
-    for flow in project.flows:
-        add(f'<h3 id="flow-{esc(flow["code"])}">{esc(flow["code"])} {esc(flow["name"])}</h3>')
-        add(module_flow_diagram(project, flow))
-
-    if project.capabilities:
-        add('<h2 id="caps">能力</h2>')
-        steps = {}
-        for flow in project.flows:
-            for row in flow["rows"]:
-                for name in split_list(row.get("能力", "")):
-                    steps.setdefault(name, []).append(f"{flow['code']}-{row.get('步', '')}")
-        add(html_table(["能力", "初版", "关联步骤"], [
-            [inline_md(row.get("能力", "")), esc(row.get("初版", "")),
-             esc("、".join(steps.get(row.get("能力", ""), [])) or "—")] for row in project.capabilities
-        ]))
-
-    if project.units:
-        add('<h2 id="units">单元与线</h2>')
-        add(unit_diagram(project))
-
-    modules = [module for module in project.modules if any(entity.states or entity.actions for entity in module["entities"])]
-    if modules:
-        add('<h2 id="inner">内部逻辑（AI 层）</h2>')
-        add('<div class="meta">状态图和权限矩阵从规则文件生成，给 AI 和评审用；想核对时再展开。</div>')
-    for module in modules:
-        block = []
-        for entity in module["entities"]:
-            if not (entity.states or entity.actions):
-                continue
-            block.append(f"<h4>{esc(entity.name)}</h4>")
-            if entity.states:
-                block.append(state_diagram(entity))
-            columns, matrix = matrix_rows(project, entity)
-            body = [
-                [f"<strong>{esc(role)}</strong>"] + [esc("、".join(cell)) if cell else "—" for cell in cells]
-                for role, cells in matrix
-            ]
-            block.append(html_table(["角色 \\ 状态"] + columns, body, "matrix").replace("<td>—</td>", '<td class="deny">—</td>'))
-        add(f"<details><summary>{esc(module['title'])}（{len(module['rules'])} 条规则）</summary>{''.join(block)}</details>")
-
-    anchors = [
-        ("ask", "待你定"), ("check", "错误"), ("journey", "全局旅程"), ("red", "红线"), ("diff", "变化"),
-        ("flows", "模块流程"), ("caps", "能力"), ("units", "单元与线"), ("inner", "内部逻辑"),
-    ]
-    body = "\n".join(part for part in parts if part)
-    nav = "".join(f'<a href="#{key}">{text}</a>' for key, text in anchors if f'id="{key}"' in body)
-    sources = ",".join(f'"{url}"' for url in MERMAID_SOURCES)
-    script = (
-        "const sources=[" + sources + "];"
-        "function load(i){if(i>=sources.length){document.body.classList.add('no-mermaid');return;}"
-        "const s=document.createElement('script');s.src=sources[i];"
-        's.onload=()=>{const dark=matchMedia(\'(prefers-color-scheme:dark)\').matches;'
-        'mermaid.initialize({startOnLoad:false,theme:dark?\'dark\':\'neutral\',securityLevel:\'antiscript\'});'
-        'mermaid.run({querySelector:\'pre.mermaid\'}).then(()=>window.fitDiagrams&&window.fitDiagrams());};'
-        "s.onerror=()=>load(i+1);document.head.appendChild(s);}load(0);"
-        "function applyZoom(fig){const svg=fig.querySelector('svg');if(!svg)return;"
-        "if(!svg.dataset.w){const vb=svg.viewBox?.baseVal;"
-        "svg.dataset.w=vb&&vb.width?vb.width:(parseFloat(svg.getAttribute('width'))||600);"
-        "svg.dataset.h=vb&&vb.height?vb.height:(parseFloat(svg.getAttribute('height'))||400);}"
-        "const bw=Number(svg.dataset.w),bh=Number(svg.dataset.h),scale=Number(fig.dataset.scale)||1;"
-        "svg.removeAttribute('style');svg.removeAttribute('width');svg.removeAttribute('height');"
-        "svg.style.display='block';svg.style.maxWidth='none';"
-        "svg.style.width=(bw*scale)+'px';svg.style.height=(bh*scale)+'px';}"
-        "window.fitDiagrams=()=>{document.querySelectorAll('figure.diagram').forEach((fig)=>{"
-        "if(!fig.querySelector('svg'))return;fig.dataset.scale=1;applyZoom(fig);});};"
-        "document.addEventListener('click',(ev)=>{const b=ev.target.closest?.('[data-zoom]');if(!b)return;"
-        "const fig=b.closest('figure.diagram');if(!fig)return;"
-        "const mode=b.dataset.zoom,scale=Number(fig.dataset.scale)||1;"
-        "if(mode==='in')fig.dataset.scale=Math.min(6,scale+0.5);"
-        "else if(mode==='out')fig.dataset.scale=Math.max(0.2,scale-0.5);"
-        "else if(mode==='reset')fig.dataset.scale=1;"
-        "else if(mode==='full'){fig.requestFullscreen?.();}"
-        "applyZoom(fig);});"
-    )
-    return (
-        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
-        f"<title>{esc(name)} · 立项</title><style>{STYLE}</style></head>"
-        f"<body><nav>{nav}</nav><main>{body}</main><script>{script}</script></body></html>\n"
-    )
+    if __package__:
+        from .intake_view import render_html as render
+    else:
+        from intake_view import render_html as render
+    return render(project, issues, now, changes(project))
 
 
 # ---------------------------------------------------------------------------
@@ -1863,8 +1591,8 @@ def kickoff_text(project: Project, today: str) -> str:
             f"Backlog「待开单元」里的顺序 {orders} 还没有 spec。现在把它们细化成工作单元，只写文档，不写代码，不开工：",
             "",
             "1. 先按 docs/howto/open-unit.md 查这些能力涉及的现行规格、活动变更和待同步修正，再看相关产品流程、规则和剩余规划。"
-            "已有行为只链接正式规格，不恢复被取代的决定。只补仍缺的目标规则、实体状态和动作（含查看），通用情况照 docs/context/defaults.md。"
-            "一般类的你定，写 AI 定；碰到钱、权限、状态、不可逆、承诺这五类红线，停下列给我，每条带选项和你的倾向。",
+            "已有行为只链接正式规格，不恢复被取代的决定。只补仍缺的目标规则、实体状态和动作（含查看），按适用的通用默认处理。"
+            "一般细节只在已授权范围内标 AI 定。涉及钱、权限、状态、不可逆、承诺、数据或外部授权时，沿用已定边界，分模块展示还需决定的情境与取舍。",
             "2. 再单元：每个单元在 docs/work/ 建目录，按 docs/work/_template/ 写 spec.md 和 plan.md，编号取现有最大号加一。我确认创建这些单元。"
             "在「涉及的当前事实」按模板列 Promote 目标及本次承接的规则、场景等来源。",
             "3. 每条验收标准写核心可观察结果，用场景号引用具体数据和步骤，复用仍有效的场景，新增的写进 docs/context/scenarios-<模块>.md。权限和越权的失败路径逐条写。"
@@ -1905,7 +1633,10 @@ def template_version(template: Path) -> str:
     return commit + ("（模板有未提交改动）" if dirty else "")
 
 
-def pack(project: Project, template: Path, today: str) -> int:
+def pack(project: Project, template: Path, today: str, *, authorized: bool = False) -> int:
+    if not authorized:
+        print("未执行出包。用户明确授权向确认的目标出包后才可加 --authorize。")
+        return 1
     issues = run_checks(project, gate=True)
     errors = [issue for issue in issues if issue.level == "错误"]
     if errors:
@@ -1918,15 +1649,22 @@ def pack(project: Project, template: Path, today: str) -> int:
     if target.resolve() == workflow_root or workflow_root in target.resolve().parents:
         print(f"出包中止：目标路径不能在工作流仓库里：{target}")
         return 1
-    if target.exists() and any(child.name != ".git" for child in target.iterdir()):
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
         print(f"出包中止：目标路径已有内容：{target}")
         return 1
     if not (template / "AGENTS.md").is_file():
         print(f"出包中止：找不到模板：{template}")
         return 1
 
+    for path in project.output_files:
+        if (template / path.relative_to(project.out)).exists():
+            print(f"出包中止：不能覆盖模板文件 {project.rel(path)}")
+            return 1
     shutil.copytree(template, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copytree(project.out, target, dirs_exist_ok=True)
+    for path in project.output_files:
+        destination = target / path.relative_to(project.out)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, destination)
 
     values = {
         "PROJECT_NAME": project.pack["项目名"],
@@ -1979,7 +1717,7 @@ def pack(project: Project, template: Path, today: str) -> int:
     )
     print(result.stdout.strip())
     if result.returncode != 0:
-        print(f"出包未完成：目标目录没过模板校验器，台账未封存。修好 out/ 后删掉 {target} 重新出包。")
+        print(f"出包未完成：已写入 {target}，模板校验失败，台账未封存。保留目录，修正后重新确认空目标。")
         return 1
 
     (project.root / "kickoff.md").write_text(kickoff_text(project, today), encoding="utf-8", newline="\n")
@@ -1992,7 +1730,7 @@ def pack(project: Project, template: Path, today: str) -> int:
     text = re.sub(r"^- 下一步：.*$", "- 下一步：无（已封存，只读；回顾见 stages/retro.md）", text, count=1, flags=re.MULTILINE)
     ledger.write_text(text, encoding="utf-8", newline="\n")
     write_views(Project(project.root))
-    print(f"已出包到 {target}，台账已封存。")
+    print(f"已出包到 {target}，文档校验通过，台账已封存。应用尚未开工或验证启动。")
     print(f"开工提示词在 {project.root / 'kickoff.md'}：在目标目录打开会话后发送其中第 1 段。")
     return 0
 
@@ -2010,19 +1748,43 @@ def write_views(project: Project) -> list[Issue]:
     return issues
 
 
+def _set_progress(project: Project, through: int, now: str, items: dict) -> None:
+    """只维护当前有效进度和每项最后一次认可的内容，不保存历史版本。"""
+    root = project.root
+    path = root / "ledger.md"
+    text = read(path)
+    stage = STAGES[min(through, 3)]
+    text = re.sub(r"^- 阶段[：:].*$", f"- 阶段：`{stage}`", text, count=1, flags=re.M)
+    text = re.sub(r"^- 下一步[：:].*$", f"- 下一步：{NEXT_STEPS[through]}", text, count=1, flags=re.M)
+    data = {"at": now, "through": through, "items": items}
+    (root / "confirmed.json").write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n",
+                                         encoding="utf-8", newline="\n")
+    path.write_text(text, encoding="utf-8", newline="\n")
+    write_views(Project(root))
+    print(f"当前阶段：{stage}。下一步：{NEXT_STEPS[through]}")
+
+
 def confirm(project: Project, now: str) -> int:
-    """用户看过流程图和红线说可以：记快照。之后 view.html 的「变化」一节只列这之后改的。"""
-    errors = [issue for issue in run_checks(project) if issue.level == "错误"]
+    """本次认可只覆盖当前阶段的成果，不提前认可后续草案或实际写入。"""
+    errors = [issue for issue in run_checks(project, confirming=True) if issue.level == "错误"]
     if errors:
         for issue in errors:
             print(issue)
-        print(f"没记快照：还有 {len(errors)} 个检查错误，先修好再请用户确认")
+        print(f"未推进：还有 {len(errors)} 个检查错误，先修好再请用户确认")
         return 1
-    data = {"at": now, "items": project.snapshot()}
-    (project.root / "confirmed.json").write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
-    project.confirmed_at, project.confirmed = now, data["items"]
-    write_views(project)
-    print(f"已记快照（{now}，{len(data['items'])} 项），view.html 已重新生成")
+    stage = project.stage
+    items = {k: v for k, v in project.confirmed.items() if int(v["stage"]) > stage}
+    items.update({k: v for k, v in project.snapshot().items() if int(v["stage"]) <= stage})
+    _set_progress(project, stage, now, items)
+    return 0
+
+
+def reopen(project: Project, stage: int) -> int:
+    if (project.header.get("状态") != "进行中" or not 1 <= stage <= project.through
+            or not project.stage or any(i.code == "confirmed" for i in project.issues)):
+        print("只能重开进行中项目已经确认的阶段，不能跳过确认或修改封存项目。")
+        return 1
+    _set_progress(project, stage - 1, project.confirmed_at, project.confirmed)
     return 0
 
 
@@ -2056,11 +1818,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--projects-dir", type=Path, default=INTAKE_ROOT / "projects", help="项目文件夹所在目录")
     parser.add_argument("--template-dir", type=Path, default=INTAKE_ROOT.parent / "template", help="工作流模板目录")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("new", "check", "render", "confirm", "pack"):
+    for name in ("new", "check", "render", "confirm", "reopen", "pack"):
         sub = commands.add_parser(name)
         sub.add_argument("project", help="项目名（projects/ 下的文件夹名）")
         if name == "check":
             sub.add_argument("--gate", action="store_true", help="加上出包前的门")
+        elif name == "reopen":
+            sub.add_argument("stage", type=int, choices=range(1, 5), help="重开已确认的阶段，保留材料")
+        elif name == "pack":
+            sub.add_argument("--authorize", action="store_true", help="仅在用户明确授权向当前目标出包后使用")
     args = parser.parse_args(argv)
 
     for stream in (sys.stdout, sys.stderr):
@@ -2069,6 +1835,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "new":
         return new_project(args.projects_dir, args.project)
+    if not args.project or args.project.startswith(("_", ".")) or re.search(r'[\\/:*?"<>|\s]', args.project):
+        print("无效的项目名")
+        return 1
     root = args.projects_dir / args.project
     if not root.is_dir():
         print(f"没有这个项目：{root}")
@@ -2088,7 +1857,9 @@ def main(argv: list[str] | None = None) -> int:
             print("已封存的项目不再确认")
             return 1
         return confirm(project, _dt.datetime.now().strftime("%Y-%m-%d %H:%M"))
-    return pack(project, args.template_dir, _dt.date.today().isoformat())
+    if args.command == "reopen":
+        return reopen(project, args.stage)
+    return pack(project, args.template_dir, _dt.date.today().isoformat(), authorized=args.authorize)
 
 
 if __name__ == "__main__":
