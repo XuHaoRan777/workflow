@@ -39,12 +39,14 @@ ID_IN_TEXT = re.compile(r"\b(?:D-\d{3}|R-[A-Z][A-Z0-9]{1,5}-\d{2}|G-\d{2}|S-[A-Z
 TYPE_REF = re.compile(r"\b(enum|ref):([A-Za-z_][A-Za-z0-9_]*)")
 
 TAGS = {"用户要求", "建议采纳", "AI 定"}
+PENDING_TAGS = {"候选", "推荐默认"}
+MAX_CANDIDATES = 3
 DECISION_STATUSES = {"已定", "待你定", "已撤回"}
 LEDGER_STATUSES = {"进行中", "已封存"}
 STAGES = ("1 产品简报", "2 产品方案", "3 技术方案", "4 workflow 适配与启动")
 NEXT_STEPS = (
     "先交付目标用户、核心价值和首版范围。用一句话写用户能感受到的变化，信息不足先标假设，只有影响方向判断时才追问。",
-    "先核对简报中的假设，按模块推演场景、流程分支与验收条件，内审后展示流程图和待定取舍。",
+    "先核对简报中的假设、核心承诺与最大风险，按任务并行策划。交付三个体验场景，候选与方向性默认合计至多三项。复核流程与规则，渲染后另派独立评审者只看页面。",
     "根据已确认的产品行为提出技术方案、应用划分和主目录",
     "适配 workflow，安排首批单元与验收，展示出包计划和目标路径",
     "启动方案已确认，等待用户对目标目录明确授权出包",
@@ -198,8 +200,19 @@ class Project:
         self.issues: list[Issue] = []
         self.header: dict[str, str] = {}
         self.decisions: dict[str, dict[str, str]] = {}
+        self.has_recommendations_section = False
+        self.has_recommendation_levels = False
+        self.recommended_ids: set[str] = set()
         self.pending: list[tuple[str, str]] = []
         self.findings: list[dict[str, str]] = []
+        self.positioning = ""
+        self.product_sections: list[tuple[str, str]] = []
+        self.scenes: list[tuple[str, str]] = []
+        self.interactions = ""
+        self.bets = ""
+        self.bet_rows: list[dict[str, str]] = []
+        self.acceptance = ""
+        self.examples: list[tuple[str, str, str]] = []
         self.roles: list[str] = []
         self.role_rows: list[dict[str, str]] = []
         self.journey: list[dict[str, str]] = []
@@ -304,6 +317,22 @@ class Project:
         name = self.header.get("阶段")
         return STAGES.index(name) + 1 if name in STAGES else 0
 
+    def waiting(self, *, recommended: bool = False) -> dict[str, dict[str, str]]:
+        return {key: row for key, row in self.decisions.items() if row.get("状态") == "待你定"
+                and (key in self.recommended_ids) == recommended}
+
+    @property
+    def layered_review(self) -> bool:
+        return self.has_recommendation_levels or any(title == "体验主线" for title, _ in self.product_sections)
+
+    def recommendation_groups(self):
+        """只把明确分层的一般操作归入整组。旧稿和分类有误的行一律单列。"""
+        individual, batch = {}, {}
+        for key, row in self.waiting(recommended=True).items():
+            operational = row.get("层级") == "操作性" and row.get("类别") == "一般"
+            (batch if operational else individual)[key] = row
+        return individual, batch
+
     def _load_confirmed(self) -> None:
         path = self.root / "confirmed.json"
         if not path.is_file():
@@ -341,6 +370,14 @@ class Project:
         def save(stage, key, kind, text):
             items[key] = {"stage": str(stage), "kind": kind, "text": text}
 
+        def conclusion(key, row):
+            text = row.get("决定", "")
+            if key in self.recommended_ids:
+                if "层级" in row:
+                    text += " ｜ 层级：" + row["层级"]
+                text += " ｜ 依据与影响：" + row.get("依据与影响", "")
+            return text
+
         for key, value in self.authorizations().items():
             save(1 if key == "AI 定范围" else 4, key, "授权", value)
         brief = self.root / "brief.md"
@@ -348,11 +385,14 @@ class Project:
             save(1, "brief.md", "产品简报", strip_comments(read(brief)).strip())
         for key in red_decisions(self):
             row = self.decisions[key]
-            save(2, key, "红线", f"[{row.get('类别', '')} · {row.get('标签', '')}] {row.get('决定', '')}")
+            save(2, key, "红线", f"[{row.get('类别', '')} · {row.get('标签', '')}] {conclusion(key, row)}")
         used = {key for rule in self.rules.values() for key in rule["decisions"]}
+        if self.has_recommendations_section:
+            used.update(DECISION_ID.findall(self.positioning))
+            used.update(self.recommended_ids)
         for key, row in self.decisions.items():
             if row.get("类别") == "一般" and row.get("状态") == "已定":
-                save(2 if key in used else 3, "决定-" + key, "决定", f"[{row.get('标签', '')}] {row.get('决定', '')}")
+                save(2 if key in used else 3, "决定-" + key, "决定", f"[{row.get('标签', '')}] {conclusion(key, row)}")
         for row in self.journey:
             save(2, f"旅程-{row.get('步', '')}", "全局旅程",
                  " ｜ ".join(row.get(k, "") for k in ("角色", "做什么", "模块", "下一步")))
@@ -360,6 +400,8 @@ class Project:
             save(2, "模块-" + flow["code"], "业务模块", flow["name"])
             for row in flow["rows"]:
                 text = " ｜ ".join(row.get(k, "") for k in ("类型", "角色", "做什么", "下一步", "红线"))
+                if "路径" in row:
+                    text += " ｜ 路径：" + row["路径"]
                 if capabilities := split_list(row.get("能力", "")):
                     text += " ｜ 能力：" + "、".join(capabilities)
                 save(2, f"{flow['code']}-{row.get('步', '')}", f"{flow['code']} 流程", text)
@@ -408,14 +450,26 @@ class Project:
             self.header[key] = unquote(bullet(head, key) or "")
         if self.stage < 2:
             return
-        for row in first_rows(section(text, 2, "决定")):
-            decision_id = unquote(row.get("ID", ""))
-            if not DECISION_ID.fullmatch(decision_id):
-                self.err("ledger-row", "ledger.md", f"决定的 ID 应为 D-NNN：{decision_id or '空'}")
+        for title, body in sections(text, 2):
+            recommended = title.startswith("推荐默认")
+            if not recommended and not title.startswith("决定"):
                 continue
-            if decision_id in self.decisions:
-                self.err("ledger-row", "ledger.md", f"{decision_id} 重复")
-            self.decisions[decision_id] = row
+            groups = tables(body)
+            if recommended:
+                if self.has_recommendations_section or len(groups) > 1 or (body.strip() and not groups):
+                    self.err("ledger-row", "ledger.md", "推荐默认须集中写在一个小节的一张表中")
+                self.has_recommendations_section = True
+                self.has_recommendation_levels = bool(groups and "层级" in groups[0][0])
+            for row in (groups[0][1] if groups else []):
+                decision_id = unquote(row.get("ID", ""))
+                if not DECISION_ID.fullmatch(decision_id):
+                    self.err("ledger-row", "ledger.md", f"决定的 ID 应为 D-NNN：{decision_id or '空'}")
+                    continue
+                if decision_id in self.decisions:
+                    self.err("ledger-row", "ledger.md", f"{decision_id} 重复")
+                self.decisions[decision_id] = row
+                if recommended:
+                    self.recommended_ids.add(decision_id)
         self.pending = [(title, body.strip()) for title, body in sections(section(text, 2, "待你定"), 3)]
         self.findings = first_rows(section(text, 2, "评审发现"))
 
@@ -424,6 +478,17 @@ class Project:
         if not path.is_file():
             return
         text = strip_comments(read(path))
+        self.positioning = section(text, 2, "定位")
+        self.product_sections = sections(text, 2)
+        blocks = dict(self.product_sections)
+        self.scenes = sections(blocks.get("体验主线", ""), 3)
+        self.interactions = blocks.get("AI 互动", "").strip()
+        self.bets = blocks.get("待验证的赌注", "").strip()
+        self.bet_rows = first_rows(self.bets)
+        self.acceptance = section(text, 2, "验收条件")
+        for title, body in sections(self.acceptance, 3):
+            parts = re.split(r"^#### +验证方法[ \t]*$", body, maxsplit=1, flags=re.M)
+            self.examples.append((title, parts[0].strip(), parts[1].strip() if len(parts) > 1 else ""))
         self.role_rows = first_rows(section(text, 2, "角色"))
         self.roles = [row.get("角色", "") for row in self.role_rows if row.get("角色")]
 
@@ -445,7 +510,10 @@ class Project:
             if any(flow["code"] == code for flow in self.flows):
                 self.err("flow", where, f"模块 {code} 的流程重复")
                 continue
-            self.flows.append({"code": code, "name": name.strip() or code, "rows": first_rows(body), "where": where})
+            name = name.strip()
+            basic = name.endswith(" [基础]")
+            self.flows.append({"code": code, "name": name.removesuffix(" [基础]").strip() or code,
+                               "basic": basic, "rows": first_rows(body), "where": where})
 
     def _load_defaults(self) -> None:
         path = self.context / "defaults.md"
@@ -459,6 +527,8 @@ class Project:
                 self.err("defaults", self.rel(path), f"{key} 重复")
             else:
                 self.defaults[key] = row
+                if any(row.get(field, "") in EMPTY_CELLS for field in ("情况", "默认做法")):
+                    self.err("defaults", self.rel(path), f"{key} 须写明情况与默认做法")
 
     def _load_rules(self, path: Path) -> None:
         where = self.rel(path)
@@ -691,8 +761,10 @@ def run_checks(project: Project, *, gate: bool = False, confirming: bool = False
 
     _check_ledger(project, err, hint, gate or confirming)
     if project.stage >= 2:
+        if project.layered_review:
+            _check_experience(project, err)
         _check_flows(project, err, hint)
-        _check_rules(project, err, hint)
+        _check_rules(project, err, hint, preview=project.stage == 2 and not (gate or confirming))
         _check_pages(project, err)
         _check_units(project, err, hint)
     if project.stage >= 3:
@@ -714,9 +786,11 @@ def _known_roles(project: Project) -> set[str]:
 
 def _check_questions(project: Project, err) -> None:
     """同一候选可以影响多个步骤，但只有一份用户看得懂的解释。"""
-    waiting = {key for key, row in project.decisions.items() if row.get("状态") == "待你定"}
+    waiting = project.waiting()
     linked = {key for flow in project.flows for row in flow["rows"]
               for key in DECISION_ID.findall(row.get("红线", ""))}
+    # 只改变产品方向的一般候选落在定位，不能为了挂黄标冒充红线。
+    positioned = set(DECISION_ID.findall(project.positioning))
     seen = set()
     for title, body in project.pending:
         key, _, question = title.partition(" ")
@@ -727,10 +801,63 @@ def _check_questions(project: Project, err) -> None:
         for field in ("情境", "选项 A", "选项 B", "建议", "影响"):
             if (bullet(body, field) or "").strip() in EMPTY_CELLS:
                 err("question", "ledger.md", f"{key} 缺少「{field}」")
-    for key in sorted(waiting - seen):
+        if bullet(body, "选项 A") and bullet(body, "选项 A") == bullet(body, "选项 B"):
+            err("question", "ledger.md", f"{key} 两个选项相同，请合并或按后果分层")
+    for key in sorted(waiting.keys() - seen):
         err("question", "ledger.md", f"{key} 缺少配套的「待你定」情境与选项")
-    for key in sorted(waiting - linked):
-        err("question", "out/docs/context/flows.md", f"{key} 未关联任何业务步骤，无法定位待决定的环节")
+    for key, row in waiting.items():
+        if row.get("类别") == "一般":
+            if key not in positioned:
+                err("question", "out/docs/context/product.md", f"方向候选 {key} 须在「定位」说明变化")
+        elif key not in linked:
+            err("question", "out/docs/context/flows.md", f"{key} 未关联任何业务步骤，无法定位待决定的环节")
+
+
+def _check_experience(project: Project, err) -> None:
+    """检查可复核的结构。是否遗漏操作、真实可感、证据是否够用仍由独立评审判断。"""
+    where = "out/docs/context/product.md"
+    if not project.has_recommendation_levels:
+        err("recommendation-level", "ledger.md", "新稿须保留「推荐默认」分层表，空表也保留")
+    titles = [name for name, _ in project.scenes]
+    if len(titles) != 3 or len(set(titles)) != 3:
+        err("experience", where, "「体验主线」须写 3 个不同的三级场景标题")
+    lead = re.split(r"\n\s*\n", project.positioning.strip(), 1)[0]
+    if not lead or lead.startswith("- 承诺收窄"):
+        err("experience", where, "「定位」首段缺少整体推荐")
+    if len(lead) + sum(len(t) + len(b.strip()) for t, b in project.scenes) > 400:
+        err("experience", where, "定位首段和三个场景（含标题）合计不超过 400 字，请把细节移到验收或附件")
+    narrowed = bullet(project.positioning, "承诺收窄") or ""
+    if narrowed != "无":
+        ids = split_list(narrowed)
+        if not ids or list(project.waiting())[:len(ids)] != ids:
+            err("promise", where, "「定位」写「- 承诺收窄：无」或按顺序列出排在最前面的收窄候选编号")
+
+    for name, body, fields in (
+        ("AI 互动", project.interactions, ("操作", "AI 实际工作", "用户能感知什么", "规则与兜底")),
+        ("待验证的赌注", project.bets, ("赌注", "最小证据", "如何判断", "证据局限")),
+    ):
+        rows = first_rows(body)
+        if not rows and re.fullmatch(r"无，.+", body):
+            continue
+        if not rows or any(row.get(key, "") in {"", "-", "—"} for row in rows for key in fields):
+            err("experience", where, f"「{name}」逐行填全{'、'.join(fields)}，不适用写「无，原因」")
+
+    examples = [name for name, _, _ in project.examples]
+    for name, body in project.scenes:
+        if body.strip() in EMPTY_CELLS or examples.count(name) != 1:
+            err("experience", where, f"「{name}」需要用户视角的正文和唯一同名验收组")
+    hardest = False
+    for name, result, method in project.examples:
+        if result in EMPTY_CELLS or result.startswith(("- 质量底线", "- 修改退路")) or method in EMPTY_CELLS:
+            err("acceptance", where, f"「{name}」先写体验描述，再用「#### 验证方法」单列可执行方法")
+        quality, recovery = (bullet(result, key) or "" for key in ("质量底线", "修改退路"))
+        if quality or recovery:
+            if quality in EMPTY_CELLS or recovery in EMPTY_CELLS:
+                err("acceptance", where, f"「{name}」须同时写清质量底线和修改退路")
+            elif name in titles:
+                hardest = True
+    if not hardest:
+        err("acceptance", where, "最难的核心任务须在主线对应验收组写「- 质量底线」和「- 修改退路」")
 
 
 def _check_ledger(project: Project, err, hint, gate: bool) -> None:
@@ -745,10 +872,10 @@ def _check_ledger(project: Project, err, hint, gate: bool) -> None:
         err("ledger", "ledger.md", f"阶段应为 {'、'.join(STAGES)}")
     elif project.stage != min(project.through + 1, 4):
         err("stage-order", "ledger.md", "当前阶段与确认记录不一致，请从上一份已确认成果接续，不能手动跳阶段")
-    pending = 0
     for decision_id, row in project.decisions.items():
-        if row.get("标签") not in TAGS | {"候选"}:
-            err("ledger-row", "ledger.md", f"{decision_id} 的标签应为 {'、'.join(sorted(TAGS | {'候选'}))}")
+        tag = row.get("标签")
+        if tag not in TAGS | PENDING_TAGS:
+            err("ledger-row", "ledger.md", f"{decision_id} 的标签应为 {'、'.join(sorted(TAGS | PENDING_TAGS))}")
         status = row.get("状态")
         if status not in DECISION_STATUSES:
             err("ledger-row", "ledger.md", f"{decision_id} 的状态应为 {'、'.join(sorted(DECISION_STATUSES))}")
@@ -757,16 +884,37 @@ def _check_ledger(project: Project, err, hint, gate: bool) -> None:
             err("ledger-row", "ledger.md", f"{decision_id} 的类别应为 {'、'.join(sorted(CATEGORIES))}")
         elif category != "一般" and row.get("标签") == "AI 定" and status != "已撤回":
             err("red-line", "ledger.md", f"{decision_id} 是红线（{category}），不能标 AI 定：问用户")
-        if status != "已撤回" and (status == "待你定") != (row.get("标签") == "候选"):
-            err("ledger-row", "ledger.md", f"{decision_id} 待定时用候选，已定时须有实际决定依据")
+        recommended = decision_id in project.recommended_ids
+        if status == "待你定" and tag != ("推荐默认" if recommended else "候选"):
+            err("ledger-row", "ledger.md", f"{decision_id} 待定时在「决定」标候选，在「推荐默认」标推荐默认")
+        if status == "已定" and (tag in PENDING_TAGS or (recommended and tag == "AI 定")):
+            err("ledger-row", "ledger.md", f"{decision_id} 已定须有明确的用户依据，不能自动批准候选或推荐默认")
+        if recommended and status != "已撤回" and row.get("依据与影响", "") in EMPTY_CELLS:
+            err("ledger-row", "ledger.md", f"{decision_id} 推荐默认须写明「依据与影响」")
+        if recommended and status != "已撤回" and project.layered_review:
+            if row.get("层级") not in {"方向性", "操作性"}:
+                err("recommendation-level", "ledger.md", f"{decision_id} 须标明「方向性」或「操作性」")
+            elif row["层级"] == "操作性" and category != "一般":
+                err("recommendation-level", "ledger.md", f"{decision_id} 涉及红线，须单列为方向性默认或候选")
         if status == "已定" and row.get("标签") == "AI 定" and project.header.get("AI 定范围") == "无":
             err("delegation", "ledger.md", f"{decision_id} 标为 AI 定，但用户保留了决定权")
         if status != "已撤回" and row.get("决定", "") in EMPTY_CELLS:
             err("ledger-row", "ledger.md", f"{decision_id} 缺少决定内容")
-        pending += status == "待你定"
     _check_questions(project, err)
-    if pending or project.pending:
-        message = f"还有 {pending} 项待你决定，按模块查看流程图中的黄色标记"
+    candidates = len(project.waiting())
+    individual, batch = project.recommendation_groups()
+    recommendations = len(individual) + len(batch)
+    if project.stage == 2 and individual and not project.layered_review:
+        hint("recommendation-level", "ledger.md", "旧稿推荐默认未分层，须逐项核对，不能整组同意")
+    if project.stage == 2 and candidates + len(individual) > MAX_CANDIDATES:
+        # 旧稿可以完整预览，不能为达标截断或把尚未分层的决定算成操作性。
+        (err if project.layered_review else hint)(
+            "candidate-limit", "ledger.md", f"{candidates} 项候选与 {len(individual)} 项单列默认合计超过 {MAX_CANDIDATES} 项。"
+            "合并同源取舍，仍超额请核对首版范围，不能捆绑授权或降为操作性默认")
+    if candidates or recommendations or project.pending:
+        message = f"还有 {candidates} 项候选、{recommendations} 项推荐默认待明确同意"
+        if recommendations:
+            message += f"（单列 {len(individual)} 项，可整组同意的操作性默认 {len(batch)} 项）"
         (err if gate else hint)("ledger-pending", "ledger.md", message)
     opened = [row.get("ID", "?") for row in project.findings if row.get("状态", "").strip() != "关"]
     if opened:
@@ -803,6 +951,16 @@ def _unique_rows(rows, field, label, code, where, err):
     return indexed
 
 
+def _reachable_steps(first, edges, allowed):
+    seen, queue = set(), [first]
+    while queue:
+        step = queue.pop()
+        if step in allowed and step not in seen:
+            seen.add(step)
+            queue.extend(edges[step])
+    return seen
+
+
 def _check_flows(project: Project, err, hint) -> None:
     where = "out/docs/context/flows.md"
     roles = _known_roles(project)
@@ -819,19 +977,30 @@ def _check_flows(project: Project, err, hint) -> None:
         module = row.get("模块", "").strip()
         if module not in EMPTY_CELLS and module not in codes:
             err("flow", where, f"{label_} 的模块 {module} 没有对应的模块流程")
-        for _, target in _flow_targets(row.get("下一步", "")):
+        targets = _flow_targets(row.get("下一步", ""))
+        if len(targets) > 1 and any(not branch for branch, _ in targets):
+            err("flow", where, f"{label_} 有多个去向，请写出分支条件（如 `继续→4、返回→2`）")
+        for _, target in targets:
             if target not in steps:
                 err("flow", where, f"{label_} 的下一步 {target} 不存在")
     for code in codes - {row.get("模块", "").strip() for row in project.journey}:
         if project.journey:
-            hint("flow", where, f"模块流程 {code} 没有从全局旅程链接进来")
+            err("flow", where, f"模块流程 {code} 在总体功能流程图中没有入口，请在全局旅程中标明对应模块")
     linked: set[str] = set()
+    primary: set[str] = set()
     used_capabilities: set[str] = set()
+    unlayered, safeguards = [], []
     for flow in project.flows:
         rows = _unique_rows(flow["rows"], "步", flow["code"], "flow", where, err)
+        layered = any("路径" in row for row in rows.values())
+        if rows and not layered:
+            unlayered.append(flow["code"])
+        main = {step for step, row in rows.items() if row.get("路径") == "主路径"}
         edges: dict[str, list[str]] = {}
         for step, row in rows.items():
             label_ = f"{flow['code']} 第 {step} 步"
+            if layered and row.get("路径") not in {"主路径", "分支"}:
+                err("flow-path", where, f"{label_} 的路径应为主路径或分支，系统保障请写到 defaults.md")
             kind = row.get("类型", "").strip()
             if kind not in STEP_TYPES:
                 err("flow", where, f"{label_} 的类型应为 {'、'.join(sorted(STEP_TYPES))}")
@@ -840,6 +1009,9 @@ def _check_flows(project: Project, err, hint) -> None:
                 err("role-undefined", where, f"{label_} 需要已登记的角色：{role or '空'}")
             if row.get("做什么", "") in EMPTY_CELLS:
                 err("flow", where, f"{label_} 缺少可观察的动作或结果")
+            if role == "系统" and re.search(r"幂等|结果未知|迟到结果|复核.{0,6}(?:权限|授权|版本)|授权.{0,4}版本",
+                                           row.get("做什么", "")):
+                safeguards.append(label_)
             targets = _flow_targets(row.get("下一步", ""))
             if kind == "结束" and targets:
                 err("flow", where, f"{label_} 是结束，不应有下一步")
@@ -847,6 +1019,8 @@ def _check_flows(project: Project, err, hint) -> None:
                 err("flow", where, f"{label_} 没有下一步；流程到这里就停的话，类型写「结束」")
             if kind == "判断" and (len(targets) < 2 or any(not label for label, _ in targets)):
                 err("flow", where, f"{label_} 是判断，至少两个分支（写法 `是→3、否→5`）")
+            if step in main and targets and not any(target in main or target in codes for _, target in targets):
+                err("flow-path", where, f"{label_} 只能进入分支，请保留主路径的去向或结果")
             edges[step] = []
             for _, target in targets:
                 if target in rows:
@@ -859,7 +1033,16 @@ def _check_flows(project: Project, err, hint) -> None:
                     err("flow", where, f"{label_} 指向不存在的能力：{capability}")
             if kind == "动作" and not split_list(row.get("能力", "")) and project.capabilities:
                 hint("flow", where, f"{label_} 是动作却没挂能力")
-            for decision_id in DECISION_ID.findall(row.get("红线", "")):
+            for ref in split_list(row.get("红线", "")):
+                ref = unquote(ref)
+                decision_id = ref.removeprefix("!")
+                if not DECISION_ID.fullmatch(decision_id):
+                    err("flow", where, f"{label_} 的红线应写 D-NNN 或 !D-NNN：{ref}")
+                    continue
+                if ref.startswith("!"):
+                    if decision_id in primary:
+                        err("flow", where, f"{label_} 重复指定 {decision_id} 的黄标位置，其他步骤只写编号")
+                    primary.add(decision_id)
                 linked.add(decision_id)
                 decision = project.decisions.get(decision_id)
                 if decision is None:
@@ -868,17 +1051,22 @@ def _check_flows(project: Project, err, hint) -> None:
                     err("flow", where, f"{label_} 引用的 {decision_id} 已撤回")
                 elif decision.get("类别", "").strip() in {"一般", ""}:
                     err("flow", where, f"{label_} 挂的 {decision_id} 类别是「一般」，不是红线")
+                elif ref.startswith("!") and decision_id in project.recommended_ids:
+                    err("flow", where, f"{label_} 的 {decision_id} 是推荐默认，只写普通编号，不设黄标")
+                elif ref.startswith("!") and decision.get("状态") != "待你定":
+                    hint("flow", where, f"{label_} 的 {decision_id} 已决定，可以去掉 ! 并保留编号")
         if rows:
             first = next(iter(rows))
-            seen, queue = {first}, [first]
-            while queue:
-                for target in edges.get(queue.pop(), []):
-                    if target not in seen:
-                        seen.add(target)
-                        queue.append(target)
+            if layered and (first not in main or _reachable_steps(first, edges, main) != main):
+                err("flow-path", where, f"{flow['code']} 首步须为主路径，主路径各步应无需经过分支就能到达")
+            seen = _reachable_steps(first, edges, rows)
             for step in rows:
                 if step not in seen:
                     hint("flow", where, f"{flow['code']} 第 {step} 步从第一步走不到")
+    if project.stage == 2 and unlayered:
+        hint("flow-path", where, f"{'、'.join(unlayered)} 没有「路径」列，兼容旧稿显示完整流程。新稿请区分主路径和分支")
+    if project.stage == 2 and safeguards:
+        hint("flow-safeguard", where, f"{'、'.join(safeguards)} 可能是系统保障，请移至 defaults.md，保留用户可见结果")
     if project.flows:
         for decision_id in red_decisions(project):
             if decision_id not in linked:
@@ -888,7 +1076,7 @@ def _check_flows(project: Project, err, hint) -> None:
                 hint("flow", "units.md", f"初版能力「{row.get('能力')}」没出现在任何流程节点上")
 
 
-def _check_rules(project: Project, err, hint) -> None:
+def _check_rules(project: Project, err, hint, *, preview: bool) -> None:
     for rule_id, rule in project.rules.items():
         where = rule["where"]
         category = rule["category"]
@@ -906,15 +1094,20 @@ def _check_rules(project: Project, err, hint) -> None:
             decision = project.decisions.get(decision_id)
             if decision is None:
                 err("rule-decision", where, f"{rule_id} 指向不存在的 {decision_id}")
-            elif project.stage == 2 and decision.get("状态") == "待你定" and decision.get("标签") == "候选":
-                hint("rule-candidate", where, f"{rule_id} 基于待选方案 {decision_id}，确认前仍是草案")
-                backed |= decision.get("类别") == category  # 只供预览，确认仍拒绝未定项。
+            elif preview and decision.get("状态") == "待你定" and decision.get("标签") in PENDING_TAGS:
+                # 同一项选择可能同时影响数据、权限等。仅草案可以共用候选，确认时逐类查依据。
+                source = decision.get("类别")
+                note = "确认前仍是草案"
+                if category != "一般" and category != source:
+                    note = f"在该项影响中说明「{category}」后果，确认时须有同类别依据"
+                hint("rule-candidate", where, f"{rule_id} 基于{decision['标签']} {decision_id}，{note}")
+                backed |= source in CATEGORIES - {"一般"} and (decision["标签"] == "候选" or source == category)
             elif decision.get("状态") != "已定":
                 err("rule-decision", where, f"{rule_id} 指向的 {decision_id} 状态是「{decision.get('状态')}」")
             elif decision.get("标签") in {"用户要求", "建议采纳"} and decision.get("类别") == category:
                 backed = True
-        if category in CATEGORIES - {"一般"} and not backed:
-            err("red-line", where, f"{rule_id} 是红线（{category}），需要同类别的用户要求或用户采纳的建议")
+        if category in CATEGORIES - {"一般"} and (not backed or rule["ai"]):
+            err("red-line", where, f"{rule_id} 是红线（{category}），不能标 AI 定，需要同类别的用户要求或用户采纳的建议")
         if category == "一般" and LOOKS_RED.search(rule["text"]):
             hint("red-line", where, f"{rule_id} 标的是「一般」，但写到了钱或删除：确认不是红线")
     roles = _known_roles(project)

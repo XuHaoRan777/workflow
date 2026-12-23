@@ -245,6 +245,59 @@ class ConfigTests(IntakeTestCase):
 
 
 class FlowAndRedLineTests(IntakeTestCase):
+    def test_recommendation_cannot_bypass_approval_or_be_a_yellow_choice(self):
+        ledger = self.root / "ledger.md"
+        edit(ledger, "## 评审发现", """## 推荐默认
+
+| ID | 日期 | 决定 | 类别 | 标签 | 状态 | 依据与影响 |
+| --- | --- | --- | --- | --- | --- | --- |
+| D-011 | 2026-12-23 | 试用免费 | 钱 | 推荐默认 | 待你定 | 盈利方式未定 |
+
+## 评审发现""")
+        for tag, status, code in (("AI 定", "已定", "red-line"), ("推荐默认", "已定", "ledger-row"),
+                                  ("建议采纳", "待你定", "ledger-row"), ("候选", "待你定", "ledger-row")):
+            with self.subTest(tag=tag, status=status):
+                project = intake.Project(self.root)
+                project.decisions["D-011"].update(标签=tag, 状态=status)
+                self.assertIn(code, [i.code for i in intake.run_checks(project) if i.level == "错误"])
+        project = intake.Project(self.root)
+        project.header["阶段"] = "2 产品方案"
+        project.flows[0]["rows"][0]["红线"] = "!D-011"
+        project.rules["R-LOAN-04"]["decisions"] = ["D-011"]
+        project.pending = [("D-011 收费吗？", "")]
+        project.decisions["D-011"]["依据与影响"] = "-"
+        errors = {i.code for i in intake.run_checks(project) if i.level == "错误"}
+        self.assertTrue({"flow", "red-line", "question", "ledger-row"} <= errors, errors)
+        edit(ledger, "D-011", "D-001")
+        self.assertTrue(any("D-001 重复" in issue.message for issue in intake.Project(self.root).issues))
+
+    def test_flow_layers_preserve_the_original_links_and_snapshot(self):
+        project = intake.Project(self.root)
+        self.assertEqual(intake.changes(project), [])
+        rows = project.flows[0]["rows"]
+        for row in rows:
+            row["路径"] = "分支" if row["步"] in {"7", "8", "9"} else "主路径"
+        self.assertFalse([i for i in intake.run_checks(project) if i.level == "错误"])
+        self.assertIn("LOAN-7", {key for _, _, key, _ in intake.changes(project)})
+        for step, path in ((1, "分支"), (3, "分支"), (7, "保障"), (9, ""), (10, "分支")):
+            with self.subTest(step=step, path=path):
+                original = rows[step - 1]["路径"]
+                rows[step - 1]["路径"] = path
+                self.assertTrue(any(i.level == "错误" and i.code == "flow-path" for i in intake.run_checks(project)))
+                rows[step - 1]["路径"] = original
+        project.header["阶段"] = "2 产品方案"
+        rows[6]["做什么"] = "结果未知先核对，保证幂等"
+        self.assertTrue(any(i.code == "flow-safeguard" and "第 7 步" in i.message
+                            for i in intake.run_checks(project)))
+        rows[6]["下一步"] = "404"
+        self.assertTrue(any(i.code == "flow" and "404" in i.message for i in intake.run_checks(project)))
+        edit(self.context / "defaults.md", "列表默认", "-")
+        self.assertIn("defaults", self.codes())
+
+    def test_red_rule_may_not_mix_an_authorized_decision_with_ai_approval(self):
+        edit(self.context / "rules-loan.md", "| 权限 | D-003 |", "| 权限 | D-003、AI 定 |")
+        self.assertIn("red-line", self.codes())
+
     def test_red_decision_may_not_be_ai(self) -> None:
         edit(self.root / "ledger.md", "| 权限 | 用户要求 | 已定 |\n| D-004", "| 权限 | AI 定 | 已定 |\n| D-004")
         self.assertIn("red-line", self.codes())
@@ -289,12 +342,33 @@ class FlowAndRedLineTests(IntakeTestCase):
         edit(self.context / "flows.md", "| 读者预约与取消 | - |", "| 读者预约与取消 | D-005 |")
         self.assertIn("flow", self.codes())
 
+    def test_each_decision_can_designate_only_one_primary_step(self) -> None:
+        path = self.context / "flows.md"
+        edit(path, "| 图书上架 | D-008 |", "| 图书上架 | D-008、D-001 |")
+        edit(path, "| 超时自动取消 | D-001 |", "| 超时自动取消 | !D-001 |")
+        self.assertNotIn("flow", self.codes())
+        edit(path, "D-008、D-001", "D-008、!D-001")
+        issues = intake.run_checks(intake.Project(self.root))
+        self.assertTrue(any(i.code == "flow" and i.level == "错误" and
+                            "重复指定 D-001" in i.message for i in issues))
+        edit(path, "D-008、!D-001", "D-008、!!D-001")
+        self.assertIn("flow", self.codes())
+
     def test_red_not_on_flow_is_hint(self) -> None:
         edit(self.context / "flows.md", "| 超时自动取消 | D-001 |", "| 超时自动取消 | - |")
         self.assertIn("red-unlinked", self.codes(level="提示"))
 
     def test_journey_module_must_have_flow(self) -> None:
         edit(self.context / "flows.md", "| 上架图书 | LOAN | 2 |", "| 上架图书 | PAY | 2 |")
+        self.assertIn("flow", self.codes())
+
+    def test_overview_needs_module_entries_and_named_branches(self) -> None:
+        path = self.context / "flows.md"
+        edit(path, "| LOAN | 2 |", "| LOAN | 1、2 |")
+        self.assertIn("flow", self.codes())
+        edit(path, "1、2", "继续上架→1、借阅→2")
+        self.assertNotIn("flow", self.codes())
+        edit(path, "| LOAN |", "| - |")
         self.assertIn("flow", self.codes())
 
     def test_unconfirmed_blocks_gate(self) -> None:

@@ -65,6 +65,44 @@ class FourStageTests(unittest.TestCase):
         rows = [line for line in decisions.splitlines() if not line.startswith(("| D-006 ", "| D-007 "))]
         self.ledger.write_text(head + "## 决定" + "\n".join(rows) + "\n", encoding="utf-8")
 
+    def layered_product(self):
+        self.product()
+        template = intake.read(self.projects / "_template/ledger.md")
+        group = template[template.index("## 推荐默认"):template.index("## 评审发现")]
+        edit(self.ledger, "## 评审发现", group + "## 评审发现")
+        product = self.context / "product.md"
+        edit(product, "## 角色", """- 承诺收窄：无
+
+## 体验主线
+### 找书
+我选中一本书，看到只剩一本。
+### 预约
+我点预约，取书凭据出现在借阅单里。
+### 取书
+我出示凭据，拿到书，借阅单变成借阅中。
+## AI 互动
+无，馆藏和预约状态均由登记结果决定。
+## 待验证的赌注
+| 赌注 | 最小证据 | 如何判断 | 证据局限 |
+| --- | --- | --- | --- |
+| 读者看得懂保留时间 | 一份模拟预约单 | 说错截止日就改写 | 不能证明到店率 |
+## 角色""")
+        edit(product, "## 验收条件", """## 验收条件
+### 找书
+可借数量可见。
+#### 验证方法
+上架一本，列表显示一本。
+### 预约
+最后一本被约走，我能回到原列表。
+- 质量底线：失败时不能显示我的取书凭据。
+- 修改退路：保留搜索条件，直接换书。
+#### 验证方法
+两人争最后一本，只有一人成功。
+### 取书
+管理员确认交书，我看见状态变为借阅中。
+#### 验证方法
+用有效预约单办理一次取书，再试一次不重复记账。""")
+
     def test_cold_start_to_authorized_pack_with_one_user_decision(self):
         self.cli("render")
         self.assertIn("产品简报", intake.read(self.root / "view.html"))
@@ -146,6 +184,7 @@ class FourStageTests(unittest.TestCase):
         project = self.assertProgress(2, 1)
         self.assertFalse(project.decisions)
         self.assertFalse(project.pending)
+        self.assertTrue(project.has_recommendations_section)
         self.assertIn("核对简报中的假设", project.header["下一步"])
         self.cli("reopen", "1")
         self.assertEqual(self.assertProgress(1, 0).header["下一步"], initial)
@@ -166,6 +205,19 @@ class FourStageTests(unittest.TestCase):
         write("out/docs/context/product.md", """
 ## 定位
 访客查开放时间。
+
+- 承诺收窄：无
+## 体验主线
+### 找到今天
+我打开页面，按星期找到今天。
+### 出门
+我看到今天闭馆，省下一趟路。
+### 改天再来
+我看见周六下午开门，改到那时去。
+## AI 互动
+无，静态展示。
+## 待验证的赌注
+无，公开时间可直接对表核实。
 ## 角色
 | 角色 | 是谁 | 能看到谁的数据 |
 | --- | --- | --- |
@@ -173,7 +225,20 @@ class FourStageTests(unittest.TestCase):
 ## 商业与数据边界
 免费，无广告，无账号，不收集个人资料。
 ## 验收条件
+### 找到今天
 打开页面能看到周一到周日各天的开放说明。
+#### 验证方法
+逐行对照公布的周表，七天无遗漏。
+### 出门
+闭馆日有明确文字提示。
+- 质量底线：不能把空白当成闭馆。
+- 修改退路：选错日期可直接查看相邻日期。
+#### 验证方法
+对照周一闭馆的样例，读到闭馆。
+### 改天再来
+能找到周末的开放时段。
+#### 验证方法
+周六样例是下午两点开馆，页面显示 14 点。
 """)
         write("units.md", """
 ## 能力
@@ -187,10 +252,10 @@ class FourStageTests(unittest.TestCase):
 | --- | --- | --- | --- | --- |
 | 1 | 访客 | 看开放时间 | TIME | - |
 ## TIME 查时间
-| 步 | 类型 | 角色 | 做什么 | 下一步 | 能力 | 红线 |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | 动作 | 访客 | 打开页面 | 2 | 查时间 | - |
-| 2 | 结束 | 访客 | 看到一周开放时间 | - | - | - |
+| 步 | 类型 | 角色 | 做什么 | 下一步 | 能力 | 红线 | 路径 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 动作 | 访客 | 打开页面 | 2 | 查时间 | - | 主路径 |
+| 2 | 结束 | 访客 | 看到一周开放时间 | - | - | - | 主路径 |
 """)
         write("out/docs/context/rules-time.md", """
 ## 规则
@@ -200,7 +265,10 @@ class FourStageTests(unittest.TestCase):
 """)
         self.cli("render")
         page = intake.read(self.root / "view.html")
-        self.assertIn("无需确认", page)
+        self.assertIn("暂无待决定事项", page)
+        self.assertIn("主路径 2 步", page)
+        self.assertNotIn('class="branches"', page)
+        self.assertIn("整份方案仍需你在会话中明确确认", page)
         self.assertNotIn('href="#ask-', page)
         self.cli("confirm")
         write("out/docs/context/technical.md", """
@@ -235,6 +303,180 @@ site/ 存放首页和样式。
             self.assertIn(expected, output)
         self.cli("confirm", ok=False)
         self.assertProgress(2, 1)
+
+    def test_unclassified_legacy_defaults_are_never_a_batch(self):
+        self.product()
+        ledger = intake.read(self.ledger)
+        for key in ("D-001", "D-009"):
+            line = next(line for line in ledger.splitlines() if line.startswith(f"| {key} |"))
+            ledger = ledger.replace(line + "\n", "")
+        group = """## 推荐默认
+
+| ID | 日期 | 决定 | 类别 | 标签 | 状态 | 依据与影响 |
+| --- | --- | --- | --- | --- | --- | --- |
+| D-001 | 2026-12-23 | 保留 48 小时 | 承诺 | 推荐默认 | 待你定 | 方便周末取书，库存晚释放 |
+| D-009 | 2026-12-23 | 取书通知以后再做 | 一般 | 推荐默认 | 待你定 | 试用期不发短信 |
+
+"""
+        self.ledger.write_text(ledger.replace("## 评审发现", group + "## 评审发现"), encoding="utf-8")
+        self.assertIn("0 项候选、2 项推荐默认", self.cli("render"))
+        page = intake.read(self.root / "view.html")
+        for text in ("单列推荐默认 · 2 项", "须逐项明确同意", "沉默不等于批准", "库存晚释放", 'href="#recommend-D-001"'):
+            self.assertIn(text, page)
+        self.assertNotIn("一次明确同意本组", page)
+        for text in ('class="marker"', 'id="ask-', "暂无待决定事项", "选项 A"):
+            self.assertNotIn(text, page)
+        self.assertIn("ledger-pending", self.cli("confirm", ok=False))
+        self.assertProgress(2, 1)
+        self.assertIn("ledger-pending", self.cli("check", "--gate", ok=False))
+        pending = intake.read(self.ledger)
+        self.ledger.write_text(pending.replace("推荐默认 | 待你定", "建议采纳 | 已定", 1), encoding="utf-8")
+        self.assertIn("1 项推荐默认", self.cli("confirm", ok=False))
+        edit(self.ledger, "推荐默认 | 待你定", "建议采纳 | 已定")
+        self.cli("confirm")
+        approved = self.assertProgress(3, 2)
+        self.assertFalse(approved.waiting(recommended=True))
+        self.assertIn("库存晚释放", approved.confirmed["D-001"]["text"])
+        edit(self.ledger, "试用期不发短信", "试用期发短信")
+        self.assertIn("confirmation-stale", self.cli("confirm", ok=False))
+
+    def test_candidate_limit_counts_only_real_choices_and_keeps_legacy_pages_readable(self):
+        self.layered_product()
+        items = [f"D-{i:03}" for i in range(20, 26)]
+        edit(self.context / "product.md", "## 定位", "## 定位\n\n方向取舍见 " + "、".join(items))
+        ledger = intake.read(self.ledger)
+        def write_choices(count, *, legacy=False):
+            rows, questions = [], []
+            for key in items[:count]:
+                rows.append(f"| {key} | 2026-12-23 | 优先借书 | 一般 | 候选 | 待你定 |")
+                questions.append(f"### {key} 先服务谁？\n\n- 情境：首版人力有限\n- 选项 A：借书人\n"
+                                 "- 选项 B：管理员\n- 建议：选 A\n- 影响：还书先手记\n")
+            content = "\n".join(rows) + "\n\n## 待你定\n\n" + "\n".join(questions)
+            if not legacy:
+                content += ("\n## 推荐默认\n\n| ID | 日期 | 决定 | 类别 | 标签 | 状态 | 层级 | 依据与影响 |\n"
+                            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+                            "| D-099 | 2026-12-23 | 试用不收费 | 钱 | 推荐默认 | 待你定 | 方向性 | 盈利方式未定 |\n"
+                            "| D-098 | 2026-12-23 | 并排预览 | 一般 | 推荐默认 | 待你定 | 操作性 | 可切回单幅 |\n")
+            self.ledger.write_text(ledger.split("## 待你定")[0].rstrip() + "\n" + content, encoding="utf-8")
+        write_choices(2)
+        self.assertIn("2 项候选、2 项推荐默认", self.cli("check"))
+        write_choices(3)
+        self.assertIn("candidate-limit", self.cli("check", ok=False))
+        write_choices(4)
+        edit(self.ledger, "方向性 | 盈利方式未定", "操作性 | 盈利方式未定")
+        output = self.cli("check", ok=False)
+        self.assertIn("candidate-limit", output)
+        self.assertIn("recommendation-level", output)
+        self.copy("out/docs/context/product.md")
+        edit(self.context / "product.md", "## 定位", "## 定位\n\n方向取舍见 " + "、".join(items))
+        write_choices(6, legacy=True)
+        self.assertIn("提示:candidate-limit", self.cli("render"))
+        page = intake.read(self.root / "view.html")
+        self.assertEqual(page.count('id="ask-D-'), 6)
+        self.assertIn("未区分主路径和分支", page)
+        self.assertNotIn('class="marker"', page)
+        self.assertIn("ledger-pending", self.cli("confirm", ok=False))
+        edit(self.ledger, "选项 B：管理员", "选项 B：借书人")
+        edit(self.context / "product.md", "、D-025", "")
+        errors = self.cli("check", ok=False)
+        self.assertIn("两个选项相同", errors)
+        self.assertIn("方向候选 D-025", errors)
+
+    def test_layered_review_requires_linked_scenes_methods_and_minimum_evidence(self):
+        self.layered_product()
+        product = self.context / "product.md"
+        valid = intake.read(product)
+        self.cli("check")
+        for old, new, code in (
+            ("### 预约", "### 没有验收", "experience"),
+            ("### 预约", "### 找书", "experience"),
+            ("我选中一本书", "书" * 401, "experience"),
+            ("- 质量底线", "- 说明", "acceptance"),
+            ("- 修改退路", "- 回退", "acceptance"),
+            ("#### 验证方法", "具体步骤", "acceptance"),
+            ("可借数量可见。", "", "acceptance"),
+            ("一份模拟预约单", "-", "experience"),
+            ("不能证明到店率", "", "experience"),
+            ("无，馆藏和预约状态均由登记结果决定。", "只用 AI 选分支", "experience"),
+            ("- 承诺收窄：无", "- 承诺收窄：D-001", "promise"),
+        ):
+            with self.subTest(change=old, replacement=new[:10]):
+                product.write_text(valid.replace(old, new, 1), encoding="utf-8")
+                self.assertIn(code, self.cli("check", ok=False))
+        product.write_text(valid, encoding="utf-8")
+        self.cli("confirm")
+        self.assertProgress(3, 2)
+
+    def test_only_operations_can_be_grouped_and_level_is_part_of_snapshot(self):
+        self.layered_product()
+        rows = ("| D-090 | 2026-12-23 | 只服务成年读者 | 权限 | 推荐默认 | 待你定 | 方向性 | 少年读者暂不能参与 |\n"
+                "| D-091 | 2026-12-23 | 并排预览 | 一般 | 推荐默认 | 待你定 | 操作性 | 可切回单幅 |\n")
+        edit(self.ledger, "\n\n## 评审发现", "\n" + rows + "\n## 评审发现")
+        self.cli("render")
+        page = intake.read(self.root / "view.html")
+        individual, group = page.split('<details id="operations">')
+        self.assertIn('id="recommend-D-090"', individual)
+        self.assertNotIn("一次明确同意本组", individual)
+        self.assertIn('id="recommend-D-091"', group)
+        self.assertIn("一次明确同意本组", group)
+        self.assertNotIn("本轮没有可整组同意的操作性默认", page)
+        edit(self.ledger, "推荐默认 | 待你定 | 操作性", "建议采纳 | 已定 | 操作性")
+        self.assertIn("ledger-pending", self.cli("confirm", ok=False))
+        edit(self.ledger, "方向性 | 少年", "未指定 | 少年")
+        self.assertIn("recommendation-level", self.cli("check", ok=False))
+        edit(self.ledger, "推荐默认 | 待你定 | 未指定", "建议采纳 | 已定 | 方向性")
+        self.cli("confirm")
+        edit(self.ledger, "操作性 | 可切回", "方向性 | 可切回")
+        self.assertIn("confirmation-stale", self.cli("confirm", ok=False))
+
+    def test_ai_work_needs_visible_output_and_narrowing_must_lead(self):
+        self.layered_product()
+        path = self.context / "product.md"
+        edit(path, "无，馆藏和预约状态均由登记结果决定。", """| 操作 | AI 实际工作 | 用户能感知什么 | 规则与兜底 |
+| --- | --- | --- | --- |
+| 问书 | 根据本轮偏好生成介绍 | 读到偏好理由 | 无结果仍可查书 |""")
+        project = intake.Project(self.root)
+        for key in ("D-050", "D-051"):
+            project.decisions[key] = dict(决定="仅查库存", 类别="一般", 标签="候选", 状态="待你定")
+        project.positioning = "取舍见 D-050、D-051。\n\n- 承诺收窄：D-051"
+        self.assertIn("promise", {i.code for i in intake.run_checks(project)})
+        project.positioning = project.positioning.replace("收窄：D-051", "收窄：D-050")
+        self.assertNotIn("promise", {i.code for i in intake.run_checks(project)})
+        self.cli("check")
+        edit(path, "读到偏好理由", "-")
+        self.assertIn("用户能感知什么", self.cli("check", ok=False))
+        edit(self.ledger, "| 层级 |", "| 其他 |")
+        self.assertIn("recommendation-level", self.cli("check", ok=False))
+
+    def test_one_candidate_can_cover_linked_effects_but_cannot_grant_new_authority(self):
+        self.product()
+        # 预约到期这个决定同时影响时限承诺与自动取消的状态变化。
+        approved = intake.read(self.ledger)
+        proposal = approved.replace("承诺 | 用户要求 | 已定", "承诺 | 候选 | 待你定", 1)
+        question = """### D-001 预约应保留多久？
+
+- 情境：延长保留期能方便取书，但会延迟库存释放。
+- 选项 A：保留 24 小时后自动取消。
+- 选项 B：保留 48 小时后自动取消。
+- 建议：选 B，方便周末取书。
+- 影响：保留时限同时决定何时从待取书改为已取消。
+"""
+        self.ledger.write_text(proposal.replace("## 评审发现", question + "\n## 评审发现"), encoding="utf-8")
+        rules = self.context / "rules-loan.md"
+        edit(rules, "\n\n## 实体", "\n| R-LOAN-08 | 预约到期时从待取书改为已取消 | 状态 | D-001 |\n\n## 实体")
+        edit(self.context / "flows.md", "| 超时自动取消 | D-001 |", "| 超时自动取消 | !D-001 |")
+        self.assertIn("说明「状态」后果", self.cli("check"))
+        self.cli("render")
+        self.assertEqual(intake.read(self.root / "view.html").count('class="marker"'), 1)
+        self.assertIn("ledger-pending", self.cli("confirm", ok=False))
+        self.ledger.write_text(approved, encoding="utf-8")
+        self.assertIn("red-line", self.cli("confirm", ok=False))
+        self.assertProgress(2, 1)
+        edit(self.ledger, "\n\n## 待你定", "\n| D-011 | 2026-12-22 | 采纳 D-001 的到期自动取消 | 状态 | 建议采纳 | 已定 |\n\n## 待你定")
+        edit(rules, "| 状态 | D-001 |", "| 状态 | D-011 |")
+        edit(self.context / "flows.md", "!D-001", "D-001、D-011")
+        self.cli("confirm")
+        self.assertProgress(3, 2)
 
     def test_only_product_changes_trigger_product_reapproval(self):
         self.product()

@@ -28,16 +28,19 @@ pre { background:var(--paper); padding:14px }
 table { border-collapse:collapse; font-size:14px; width:100%; text-align:left; margin:10px 0 }
 td,th { border-bottom:1px solid var(--line); padding:9px 12px; min-width:6em; vertical-align:top; white-space:pre-wrap }
 th { background:var(--paper); font-size:13px; color:var(--muted) }
-.journey { display:flex; flex-wrap:wrap; gap:9px; margin:12px 0 }
-.journey a,.heading small { background:var(--violet); padding:5px 12px; border-radius:8px; font-weight:550; text-decoration:none }
-.journey a:hover { color:white; background:var(--blue) }
+.heading small { background:var(--violet); padding:5px 12px; border-radius:8px; font-weight:550 }
+.module-link { font-weight:650; font-size:16px }
+#journey .node b { flex-basis:100%; font-size:14px; font-weight:500 }
+.support { border:0; padding:0; margin:0; font-size:inherit }
+.support>summary { font-size:16px }
+.back { display:block; text-align:right; font-size:13px }
 .flow-graph {
   position:relative; isolation:isolate; display:grid; gap:30px;
   padding:18px; margin:16px 0; border-radius:12px;
   background:radial-gradient(#dce0ec .8px,transparent 1px) 0 0/13px 13px var(--paper);
 }
 .flow-graph svg { position:absolute; inset:0; z-index:-1; width:100%; height:100%; pointer-events:none }
-.rank { display:flex; justify-content:center; gap:12px; flex-wrap:wrap }
+.rank { display:flex; justify-content:center; gap:32px 12px; flex-wrap:wrap }
 .node {
   display:flex; flex:1 1 180px; max-width:380px; min-width:0; flex-wrap:wrap;
   justify-content:center; align-items:center; align-content:center; gap:5px 10px;
@@ -52,16 +55,136 @@ th { background:var(--paper); font-size:13px; color:var(--muted) }
 .node.waiting { background:#fff5d2; border:2px solid #e8b84e }
 .marker { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px; flex-basis:100%; font-weight:600; color:#754809; font-size:14px }
 .marker span { background:#ffda63; color:#493004; font-weight:750; font-size:16px; line-height:22px; min-width:22px; border-radius:50% }
-.marker code,.ask h3 code { white-space:nowrap; font-size:.95em }
+.related { color:var(--muted); font-size:12px; text-decoration:none }
+.marker code,.related code,.ask h3 code { white-space:nowrap; font-size:.95em }
 .ask h3 code { color:#754809; margin-right:4px }
 .ask { padding:12px 4px; margin-top:12px; border-top:1px solid var(--line); border-radius:5px }
 .ask h3 { margin:0 }
+.ask details { margin-top:4px; padding:0; border:none }
+.ask summary { font-size:13px; font-weight:500; color:var(--muted) }
 @media(max-width:650px) {
   main { padding:13px }
   section,main>details { padding:14px }
-  .flow-graph { padding:13px 8px; gap:24px }
+  .flow-graph { padding:13px 10px; gap:24px }
   .node { flex-basis:125px; padding:10px 6px; font-size:14px }
-  .rank { gap:8px }
+  .rank { column-gap:8px }
   h2 { font-size:19px }
 }
 @media print { main { padding:0 } .ask,.rank { break-inside:avoid } }
+
+/* 第二阶段：先读方案与示例，流程和候选用同一套可直达的折叠入口。 */
+.review { width:min(100%,1080px); padding-top:18px }
+.review header { justify-content:start; gap:6px 16px; margin:0; padding:10px 0 4px }
+.review header span { color:var(--blue); font-weight:600 }
+.review header small { flex-basis:auto; font-weight:400; margin-left:auto }
+.review #diff { display:flex; flex-wrap:wrap; gap:0 14px; align-items:baseline }
+.review #diff details { flex:1 1 240px; min-width:0 }
+.review nav {
+  position:sticky; top:0; z-index:2; display:flex; align-items:stretch; gap:clamp(4px,1.6vw,22px);
+  background:var(--paper); border-bottom:1px solid var(--line); padding-block:5px;
+}
+.review nav a {
+  text-align:center; color:var(--muted); font-weight:600; padding:8px 10px;
+  text-decoration:none; border-radius:6px;
+}
+.review nav a:hover { color:var(--blue); background:#e1e4f7 }
+.review nav a[aria-current] { color:white; background:var(--blue) }
+.review :is([id],details,summary,a) { scroll-margin-top:var(--nav-height,54px) }
+.review #plan { scroll-margin-top:165px }
+.review section { margin:14px 0; padding:18px 24px; border-radius:12px }
+/* 即使依据都收起，也给末尾锚点留足定位空间，避免上一节的最后一项被判成依据。 */
+@media screen { .review #basis { min-height:calc(100vh - var(--nav-height,54px) - 44px) } }
+.review section:target { border-color:#a9b0df }
+.review :is(.node,article):target { outline:3px solid var(--blue); outline-offset:3px }
+.review h3:target,.review details:target>summary,.review #recommendations:target>h2 {
+  background:var(--violet); outline:2px solid var(--blue); outline-offset:2px; border-radius:4px;
+}
+.review section a:hover { background:#e3e6fb; color:#202a88; border-radius:4px }
+.review .heading>a { font-size:14px; font-weight:550 }
+.review .lead { font-size:clamp(17px,1.55vw,20px); line-height:1.7; letter-spacing:.015em }
+.review .lead p { margin:.32em 0 }
+.feedback { font-size:14px; padding-top:10px; margin:10px 0 0; border-top:1px solid var(--line); color:var(--muted) }
+.feedback a,.tag { color:#754809; font-weight:650 }
+.feedback a { white-space:nowrap }
+.first-choice { display:inline-block; font-weight:600; color:#754809; font-size:15px; padding:4px 0 }
+.examples { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr)); gap:20px; margin-top:12px }
+.examples article { border-left:3px solid #b5b8df; padding-left:14px }
+.examples h3 { margin:0; font-size:16px }
+.examples p { line-height:1.8; margin:4px 0 0 }
+.scenes { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.review .bet { font-size:14px; padding-top:10px; border-top:1px solid var(--line) }
+.review .bet a,#modules .help a { display:inline-block; font-weight:600 }
+.review #acceptance details { margin:3px 0 15px; padding-top:0; border:0 }
+.review #acceptance details p { margin-inline:15px; color:var(--muted) }
+@media(max-width:760px) { .scenes { grid-template-columns:1fr } }
+.review section details { font-size:15px }
+.review summary { font-weight:600; list-style:none; position:relative; padding:7px 8px 7px 30px; border-radius:6px }
+.review summary::-webkit-details-marker { display:none }
+.review summary::before {
+  content:""; position:absolute; top:15px; left:9px; width:7px; height:7px;
+  border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(-45deg);
+}
+.review [open]>summary::before { transform:rotate(45deg); top:13px }
+.review [open]>summary { background:var(--violet); box-shadow:inset 3px 0 var(--blue) }
+.review summary:hover { color:#202a88; background:#e3e6fb }
+.review summary:active,.review nav a:active { box-shadow:inset 0 0 0 2px currentColor }
+.review .diagram>summary { display:grid; grid-template-columns:1fr auto; align-items:baseline; gap:3px 12px }
+.module-title { font-size:16px }
+.action-text { grid-column:1/-1; color:var(--muted); font-size:14px; font-weight:400 }
+.review .edge,.review .related { text-decoration:underline; text-decoration-color:#a4a9d5 }
+.review .edge:hover,.review .related:hover { text-decoration-color:currentColor; color:var(--ink) }
+.review .node b { flex-basis:100% }
+.review .diagram[open]>summary,.review .ask[open]>summary { margin-bottom:10px }
+.review .diagram>.heading { margin-top:12px }
+.review .branches { margin-bottom:14px }
+.review .ask { border-radius:0; padding:12px 0 0 }
+.review .ask>summary { color:var(--ink); font-size:15px; font-weight:400 }
+.review .ask[open]>summary { background:#fffaea; box-shadow:inset 3px 0 #c48b17 }
+.review .ask>summary:hover { background:#fff1ca }
+.review .ask h3 { margin-top:10px }
+.review .ask:target>summary { outline:2px solid #e8b84e; outline-offset:3px }
+.review .tag { display:block; margin-bottom:3px; font-size:14px }
+.impact { display:block; margin-top:4px; color:var(--muted); font-size:14px }
+.review .ask .links { margin:6px 0 }
+.review .ask .links a { font-size:14px }
+.return-step { display:block; margin-bottom:4px }
+.review .ask details summary { font-size:14px }
+#recommendations { margin-top:20px }
+#recommendations article { padding:12px 4px; border-top:1px solid var(--line) }
+#recommendations h3 { margin:3px 0; font-size:15px }
+#recommendations p { margin:4px 0 8px; font-size:14px; color:var(--muted) }
+@media(max-width:650px) {
+  .review { padding:10px 12px }
+  .review header { gap:4px 10px }
+  .review header small { margin:0 }
+  .review nav { justify-content:space-between; gap:2px; font-size:13px; margin-inline:-5px }
+  .review nav a { padding:10px 3px }
+  .review section { padding:14px; margin:10px 0 }
+  .examples { gap:14px }
+  .examples article { padding-left:10px }
+  .review .diagram>summary { display:block }
+  .review .diagram>summary small,.action-text { display:block }
+  .review .flow-graph { margin-inline:-8px; padding-inline:12px }
+  .review .node { flex-basis:230px; padding:10px }
+  .review .edge { padding:5px; font-size:14px }
+  .review .related { padding:5px 3px; font-size:13px }
+  /* 四列的操作、回应和证据在窄屏逐行读，保留各自表头。 */
+  :is(#interactions,#bets) thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+  :is(#interactions,#bets) :is(table,tbody,tr,td) { display:block }
+  :is(#interactions,#bets) tr { padding:8px 0; border-bottom:1px solid var(--line) }
+  :is(#interactions,#bets) td { border:0; padding:3px 0 }
+  :is(#interactions,#bets) td:first-child { font-size:16px; font-weight:650 }
+  :is(#interactions,#bets) td:not(:first-child)::before { content:attr(data-field); color:var(--muted); font-weight:550; margin-right:.7em }
+  /* 长正文单独占一行，读依据和保障时保留编号，不必在表内左右拖动。 */
+  :is(#decisions,#safeguards) thead { position:absolute; clip-path:inset(50%); width:1px; overflow:hidden }
+  :is(#decisions,#safeguards) tbody { display:block }
+  :is(#decisions,#safeguards) tr { display:flex; gap:4px 12px; flex-wrap:wrap; padding:10px 2px; border-bottom:1px solid var(--line) }
+  :is(#decisions,#safeguards) td { min-width:0; padding:0; border:0; color:var(--muted); font-size:13px }
+  :is(#decisions,#safeguards) td:first-child { font-weight:650; color:var(--blue) }
+  :is(#decisions,#safeguards) td:last-child { flex-basis:100%; color:var(--ink); font-size:15px }
+}
+@media(max-width:360px) {
+  .review nav { font-size:12px }
+  .review nav a { padding-inline:1px }
+}
+@media print { .review nav { position:static } }
