@@ -13,6 +13,9 @@
 *~
 .obsidian
 
+# 本地笔记
+/.notes/
+
 # MCP 工具过程产物
 .playwright-mcp/
 
