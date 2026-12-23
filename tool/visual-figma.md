@@ -1,6 +1,6 @@
 # 前端视觉改造：Figma 路线（存档）
 
-2026-12-02 起默认不走这条路，默认路线见 [visual.md](visual.md)。这份只在两种情况下打开：项目已经有 Figma 稿要还原成代码（FloorWalk Mobile），或者以后有了 Organization 套餐、想重新试 Figma 作唯一来源。
+2026-12-02 起默认不走这条路，默认路线见 [visual-oil.md](visual-oil.md)。这份只在两种情况下打开：项目已经有 Figma 稿要还原成代码（FloorWalk Mobile），或者以后有了 Organization 套餐、想重新试 Figma 作唯一来源。
 
 为什么停用：FloorWalk Mobile 走这条路 9 天，画了约 290 帧，用户来回 51 轮，代码一行没从 Figma 来；2026-12-02 用户说，10 天下来没有一个项目的前端做完。用户的对照是直接用 oil-ui-pro 选风格再实施，一天能做完一个项目的前端。
 
