@@ -4,7 +4,7 @@
 
 ## 从想法开始立项
 
-在 [`intake/`](intake/README.md) 打开 Codex 或 Claude Code 新会话，直接描述产品想法，或说「立项 周末球局」并说明首版需求。Agent 依次交付产品简报、产品方案、技术方案和 workflow 启动计划。每阶段等你认可后再继续。
+在仓库根目录或 [`intake/`](intake/README.md) 打开 Codex 或 Claude Code 新会话，直接描述产品想法，或说「立项 周末球局」并说明首版需求。两个入口共用[立项工作协议](intake/AGENTS.md)。Agent 依次交付产品简报、产品方案、技术方案和 workflow 启动计划。每阶段等你认可后再继续。
 
 第二阶段由 AI 分工策划核心任务和必要的基础功能，合并后独立复核，再请新读者试用评审页。先看整体推荐和核心示例，可直达各功能的完整流程、验收和待决定事项。直接在 AI 会话里说哪里不合适，无需逐题作答。红线须明确同意，整份方案另行确认。确认启动计划后，另行授权才向指定的仓库外空目录或新目录出包。
 
@@ -115,6 +115,9 @@ python sync.py <项目路径>
 
 ```text
 README.md        本文件
+AGENTS.md        立项和回顾的入口，按需读取 intake/AGENTS.md
+CLAUDE.md        @AGENTS.md
+.claude/agents/  Claude Code 立项子 Agent 配置，角色说明在 intake/roles/
 pitfalls.md      跨项目的工作流踩坑总账
 sync.py          预览或应用已提交的模板更新
 retro.py         本地复盘活跃时长、压缩、机器门用时和重复通过

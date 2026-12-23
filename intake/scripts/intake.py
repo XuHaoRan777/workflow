@@ -1800,7 +1800,7 @@ def kickoff_text(project: Project, today: str) -> str:
         "",
         f"## {'3' if later else '2'}. 回顾",
         "",
-        "初版完成后，回到工作流仓库的 `intake/` 打开会话，发送：",
+        "初版完成后，在工作流仓库根目录或 `intake/` 打开会话，发送以下内容。",
         "",
         "```text",
         f"回顾 {project.root.name}",

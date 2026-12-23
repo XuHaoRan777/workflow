@@ -21,6 +21,22 @@ def edit(path: Path, old: str, new: str) -> None:
     path.write_text(text.replace(old, new), encoding="utf-8")
 
 
+class AgentConfigTests(unittest.TestCase):
+    def test_root_agents_reference_roles_from_both_launch_directories(self) -> None:
+        root = intake.INTAKE_ROOT.parent
+        agents = root / ".claude" / "agents"
+        roles = list((intake.INTAKE_ROOT / "roles").glob("*.md"))
+        self.assertTrue(roles)
+        self.assertEqual({p.name for p in agents.glob("intake-*.md")}, {f"intake-{p.name}" for p in roles})
+        for role in roles:
+            with self.subTest(role=role.name):
+                agent = agents / f"intake-{role.name}"
+                config = agent.read_text(encoding="utf-8")
+                self.assertIn(f"name: {agent.stem}", config.splitlines())
+                for cwd in (root, intake.INTAKE_ROOT):
+                    self.assertIn(f"`{role.relative_to(cwd).as_posix()}`", config)
+
+
 class IntakeTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
