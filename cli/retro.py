@@ -13,7 +13,7 @@
 `isCompactSummary`，换版本可能认不到，那一列只作参考。
 
 用法：
-    python retro.py <项目路径> [--since YYYY-MM-DD] [--idle 10]
+    python cli/retro.py <项目路径> [--since YYYY-MM-DD] [--idle 10]
 """
 from __future__ import annotations
 

@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 REPO = Path(__file__).resolve().parents[1]
+SYNC_SCRIPT = REPO / "cli/sync.py"
 GIT = ["git", "-c", "user.email=t@t", "-c", "user.name=test", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
 PLACEHOLDERS = {
     "<PROJECT_NAME>": "示例项目",
@@ -22,7 +23,7 @@ PLACEHOLDERS = {
 
 
 def load_sync():
-    spec = importlib.util.spec_from_file_location("workflow_sync", REPO / "sync.py")
+    spec = importlib.util.spec_from_file_location("workflow_sync", SYNC_SCRIPT)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
@@ -96,6 +97,15 @@ class SyncTests(unittest.TestCase):
         code, output = self.run_sync()
         self.assertEqual(code, 0, output)
         self.assertIn("没有差异", output)
+
+    def test_cli_finds_template_repo_from_another_directory(self) -> None:
+        script = self.repo / "cli/sync.py"
+        script.parent.mkdir()
+        shutil.copyfile(SYNC_SCRIPT, script)
+        result = subprocess.run([sys.executable, "-B", str(script), "."], cwd=self.project,
+                                capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("没有差异", result.stdout)
 
     def test_preview_writes_nothing(self) -> None:
         self.release_v2()

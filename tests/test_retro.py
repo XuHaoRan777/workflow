@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import retro
+from cli import retro
 
 
 class GateStatsTests(unittest.TestCase):

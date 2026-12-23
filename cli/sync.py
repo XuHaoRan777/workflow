@@ -16,10 +16,10 @@
 未提交改动时不写。
 
 用法：
-    python sync.py <项目路径>                         预览
-    python sync.py <项目路径> --apply                 写入，并更新 scripts/template-version
-    python sync.py <项目路径> --base <模板提交>       项目没有 template-version 时指定基线
-    python sync.py <项目路径> --apply --take docs/howto/relay.md
+    python cli/sync.py <项目路径>                         预览
+    python cli/sync.py <项目路径> --apply                 写入，并更新 scripts/template-version
+    python cli/sync.py <项目路径> --base <模板提交>       项目没有 template-version 时指定基线
+    python cli/sync.py <项目路径> --apply --take docs/howto/relay.md
 """
 from __future__ import annotations
 
@@ -242,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true", help="写入；不加只预览")
     parser.add_argument("--base", help="基线模板提交（项目没有 scripts/template-version 时用）")
     parser.add_argument("--take", nargs="+", default=[], metavar="路径", help="项目里改过、但确认要用模板版本覆盖的文件")
-    parser.add_argument("--template-repo", type=Path, default=Path(__file__).resolve().parent, help=argparse.SUPPRESS)
+    parser.add_argument("--template-repo", type=Path, default=Path(__file__).resolve().parents[1], help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     for stream in (sys.stdout, sys.stderr):
