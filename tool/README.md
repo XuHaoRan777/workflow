@@ -7,8 +7,7 @@
 | 文件 | 干什么 | 用过没有 |
 | --- | --- | --- |
 | [visual-oil.md](visual-oil.md) | 前端视觉改造，方向 → 首片 → 铺开。你选时看对比，放行时做一个方向。界面、流程、艺术稿、动效各自命中必调，其余跳过 | 2026-12-03 旧版跑完 ai_cloud_drive Web 11 页。2026-12-23 按 Oil 0.38.0 核对，整端流程待实跑 |
-| [visual-figma.md](visual-figma.md) | 存档：2026-12-01 的 Figma 六步版。只在已有 Figma 稿要还原（FloorWalk Mobile）时查它的「工具事实」 | FloorWalk Mobile 设计稿 9 天、约 290 帧；Web 步骤一跑过一次 |
-| [visual-check.md](visual-check.md) | 三、四查浏览器渲染与实际操作，五按需查对比页或动效。一、二留给 Figma | FloorWalk Mobile 验过早期脚本。2026-12-19 用本地页面验证浏览器回归和 Oil 示例 |
+| [visual-check.md](visual-check.md) | 三、四查浏览器渲染与实际操作，五按需查对比页或动效。一、二可独立检查 Figma 页面稿和组件 | FloorWalk Mobile 验过早期脚本。2026-12-19 用本地页面验证浏览器回归和 Oil 示例 |
 | [deploy.md](deploy.md) | 生成 `deploy/` 目录：Dockerfile、compose、打包脚本、部署说明 | 2026-12-02 用在 codexu-studio-web（纯静态 Astro），上线成功。同日按共享边缘代理改了提示词：不映射端口、边缘站点片段、容器名防重名、客户端 IP 链、`.env` 和工作单元按需；改后还没用过 |
 
 加新的：一个用途一个文件，开头两三行写什么时候用、用之前要备好什么，下面放提示词。用过发现少了一句或哪句没起作用，回来改那一句，顺手把上表「用过没有」改掉。

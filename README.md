@@ -122,7 +122,7 @@ pitfalls.md      跨项目的工作流踩坑总账
 sync.py          预览或应用已提交的模板更新
 retro.py         本地复盘活跃时长、压缩、机器门用时和重复通过
 intake/          四阶段立项工具，从产品简报、产品方案、技术方案到 workflow 适配与启动（见 intake/README.md）
-tool/            预存的提示词：用到时复制进项目会话再改，不进模板、不同步（visual-oil.md 视觉改造三步、按场景调用 Oil，visual-figma.md 存档的 Figma 六步版，visual-check.md 配套检查脚本，deploy.md 生成部署目录）
+tool/            预存的提示词，用到时复制进项目会话再改，不进模板、不同步（visual-oil.md 视觉改造三步、按场景调用 Oil，visual-check.md 配套检查脚本，deploy.md 生成部署目录）
 template/        复制到项目的内容
   AGENTS.md      内核；标题行和第 14 节归项目，其余各节所有项目逐字相同
   CLAUDE.md      @AGENTS.md
