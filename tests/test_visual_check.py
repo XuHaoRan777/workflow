@@ -1,9 +1,10 @@
-"""直接运行 visual-check.md 的样例。浏览器用本地页面，命令测试无需安装 Oil。"""
+"""直接运行 visual-check.md 的样例。只用本地页面，无需安装设计技能。"""
 import json
 import re
 import shlex
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,12 +14,26 @@ except ImportError:
     sync_playwright = None
 
 
-SOURCE = (Path(__file__).resolve().parents[1] / "tool/visual-check.md").read_text(encoding="utf-8")
+TOOLS = Path(__file__).resolve().parents[1] / "tool"
+SOURCE = (TOOLS / "visual-check.md").read_text(encoding="utf-8")
 
 
 def snippet(heading, index=0, language="js"):
     section = SOURCE.split("## " + heading + "\n", 1)[1].split("\n## ", 1)[0]
     return re.findall(r"```" + language + r"\n(.*?)\n```", section, re.DOTALL)[index]
+
+
+class PublicWorkflowTests(unittest.TestCase):
+    def test_same_stages_with_independent_tools(self):
+        public = (TOOLS / "visual.md").read_text(encoding="utf-8")
+        paid = (TOOLS / "visual-oil.md").read_text(encoding="utf-8")
+        stages = r"^(?:## 步骤.*|\*\*(?:你选|放行)\*\*|## 开单与取证|## 回修与打磨)$"
+        self.assertEqual(re.findall(stages, public, re.M), re.findall(stages, paid, re.M))
+        self.assertIn("visual-check.md#公开版专项", public)
+        self.assertIn("## 公开版专项", SOURCE)
+        for section in ("三 实现页", "四 实现页断言", "公开版专项"):
+            public += SOURCE.split("## " + section + "\n", 1)[1].split("\n## ", 1)[0]
+        self.assertNotRegex(public.lower(), r"\boil\b|oiloil|build_explorer\.py|shoot\.mjs|motion_check\.mjs|check_design_md\.py")
 
 
 class OilExampleTests(unittest.TestCase):
@@ -96,6 +111,56 @@ class VisualCheckTests(unittest.TestCase):
 
     def judge(self, reports, expected=None, strict=()):
         return self.page.evaluate(self.check, [[self.expected] if expected is None else expected, reports, list(strict)])
+
+    def test_public_comparison_is_offline_and_can_show_original_size(self):
+        namespace = {}
+        exec(snippet("公开版专项", language="python"), namespace)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "compare.html"
+            shots = [("A <筛选>", out.with_name("a.png")), ("B", out.with_name("b.jpg"))]
+            for label, path in shots:
+                self.page.set_content(f"<button>{label[0]}</button>")
+                self.page.screenshot(path=path)
+            write = namespace["write_comparison"]
+            with self.assertRaises(ValueError):
+                write(out, shots[:1])
+            write(out, shots)
+            with self.assertRaises(FileExistsError):
+                write(out, shots)
+            self.page.unroute("**/*")
+            self.page.goto(out.as_uri())
+            self.assertEqual(self.page.locator("figcaption").all_text_contents(), ["A <筛选>", "B"])
+            images = self.page.locator("img")
+            self.assertEqual(images.evaluate_all("els => els.map(el => el.naturalWidth)"), [769, 769])
+            self.assertLess(images.first.bounding_box()["width"], 769)
+            self.page.get_by_role("checkbox", name="查看原图").check()
+            self.assertEqual(images.first.bounding_box()["width"], 769)
+
+    def test_public_motion_replays_both_preferences_and_preserves_failure(self):
+        namespace = {}
+        exec(snippet("公开版专项", 1, "python"), namespace)
+        modes = []
+
+        def exercise(page, mode):
+            modes.append(mode)
+            page.route("**/*", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body="""
+                <table><tr><td>订单 456<button>查看详情</button></td></tr>
+                <tr><td>订单 123<button onclick="document.querySelector('dialog').showModal()">查看详情</button></td></tr></table>
+                <dialog aria-label="订单 123">订单详情</dialog>"""))
+            namespace["check_details"](page, mode)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "motion"
+            trace = namespace["trace_motion"]
+            trace(self.browser, out, exercise)
+            self.assertEqual(modes, ["no-preference", "reduce"])
+            for mode in modes:
+                self.assertTrue(zipfile.is_zipfile(out / f"{mode}.zip"))
+            with self.assertRaises(FileExistsError):
+                trace(self.browser, out, exercise)
+            with self.assertRaisesRegex(AssertionError, "操作失败"):
+                trace(self.browser, out / "failure", lambda *_: self.fail("操作失败"))
+            self.assertTrue(zipfile.is_zipfile(out / "failure/no-preference.zip"))
 
     def test_checked_viewports_and_states_cannot_go_missing(self):
         report = self.report()

@@ -47,7 +47,7 @@ python sync.py <项目路径>
 
 项目已登记的机器门照常可用。按[机器门输入](template/docs/howto/archive.md#机器门输入)给关键门补上被测代码、测试、共享依赖或 `*`。补完后跑一次对应的 `python scripts/gate.py <门名>` 建立证据，`--status` 可查沿用依据。模板不会猜测依赖，未配置的门仍需按实际影响判断是否重跑。
 
-立项工具和视觉提示词由本仓库直接提供，`sync.py` 不分发。已出包的立项材料封存，后续开发在目标项目中进行。
+立项工具和视觉提示词由本仓库直接提供，`sync.py` 不分发。前端视觉改造默认用[公开版](tool/visual.md)，无需购买设计技能。已有对应付费技能时可选 [Oil 版](tool/visual-oil.md)。两版都按「方向 → 首片 → 铺开」推进，同一任务选一版。已出包的立项材料封存，后续开发在目标项目中进行。
 
 ### 升级后的产品文档治理
 
@@ -122,7 +122,7 @@ pitfalls.md      跨项目的工作流踩坑总账
 sync.py          预览或应用已提交的模板更新
 retro.py         本地复盘活跃时长、压缩、机器门用时和重复通过
 intake/          四阶段立项工具，从产品简报、产品方案、技术方案到 workflow 适配与启动（见 intake/README.md）
-tool/            预存的提示词，用到时复制进项目会话再改，不进模板、不同步（visual-oil.md 视觉改造三步、按场景调用 Oil，visual-check.md 配套检查脚本，deploy.md 生成部署目录）
+tool/            预存的提示词，用到时复制进项目会话再改，不进模板、不同步（visual.md 公开版、visual-oil.md 付费技能版、visual-check.md 配套检查脚本、deploy.md 生成部署目录）
 template/        复制到项目的内容
   AGENTS.md      内核；标题行和第 14 节归项目，其余各节所有项目逐字相同
   CLAUDE.md      @AGENTS.md

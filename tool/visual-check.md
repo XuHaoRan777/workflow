@@ -1,6 +1,6 @@
 # 视觉检查脚本
 
-做[前端视觉改造](visual-oil.md)时，浏览器测试只取[第三段](#三-实现页)和[第四段](#四-实现页断言)。[第五段](#五-oil-专项)只在出对比页或查动效时用。前两段可独立检查 Figma 页面稿和组件。
+浏览器测试共用[第三段](#三-实现页)和[第四段](#四-实现页断言)。做对比页或查动效时，[默认流程](visual.md)只取[公开版专项](#公开版专项)，[Oil 版](visual-oil.md)只取[第五段](#五-oil-专项)。前两段可独立检查 Figma 页面稿和组件。
 
 早期检查在 FloorWalk Mobile 上找到了看图漏掉的问题。浏览器样例由[仓库测试](../tests/test_visual_check.py)直接读取。
 
@@ -10,7 +10,8 @@
 | 二 组件对清单 | 每个组件实际有的变体，和确认清单比，报出缺的 | 交付组件库前或补充组件后 |
 | 三 实现页 | 横滚、操作被截、文字裁切与重叠、标题样式与字体加载线索、触控目标、调色板 | 首片和铺开的受影响状态 |
 | 四 实现页断言 | 缺测、空白、越界、指定下限和关键操作结果 | 复用项目浏览器测试 |
-| 五 Oil 专项 | 对比页尺寸、不同输入的截图方式、动效报告 | 仅用到对应工具时 |
+| 公开版专项 | 离线对比页、常规和减少动态效果下的操作回放 | 公开版选方向或验动效时 |
+| 五 Oil 专项 | 对比页尺寸、不同输入的截图方式、动效报告 | 仅用到对应付费技能时 |
 
 读结果时注意
 
@@ -323,6 +324,86 @@ for (const issue of assertVisual(expected, reports)) console.warn(issue);
 默认阻断缺测、无文本、整页横滚、操作横向被截和已设置的触控下限。若 AC 要求 44，第三段设 `minTouch: 44`，第四段用 `assertVisual(expected, reports, ['smallTouch'])`，漏开检查也会报错。其他硬要求同样加入 `strict`。其余告警看图判断。纯画布用项目自己的渲染断言。
 
 `trial: true` 只做点击预检。保存要重新打开核对，上传失败后重试要验证内容保留、结果不重复。涉及真实扣费、发送或删除，只在获准的环境和范围内操作。
+
+## 公开版专项
+
+### 离线对比页
+
+本地 HTML 和获准的测试地址用项目浏览器在相同视口、相同数据和状态下截首屏，等字体和主区域稳定。静态稿用导出的原图。按下列 Python 3 示例合成单个 HTML，现状可作为第一项。标题写明取舍，核对图片都能打开。总览只看方向，勾选原图后检查细节。含项目截图的文件仅在获准范围内分享。
+
+```python
+from base64 import b64encode
+from html import escape
+from pathlib import Path
+
+def write_comparison(out, shots):
+    figures = []
+    for label, path in shots:
+        path = Path(path)
+        kind = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp"}[path.suffix.lower()]
+        data = b64encode(path.read_bytes()).decode("ascii")
+        if not data:
+            raise ValueError(f"空图片 {path}")
+        title = escape(label)
+        figures.append(f'<figure><figcaption>{title}</figcaption><div>'
+                       f'<img alt="{title}" src="data:image/{kind};base64,{data}"></div></figure>')
+    if len(figures) < 2:
+        raise ValueError("至少需要两张图")
+    with Path(out).open("x", encoding="utf-8") as file:
+        file.write("""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>方向对比</title>
+<style>
+body{font:16px/1.5 system-ui;margin:3vw;background:#f4f5f7;color:#20262e}
+main{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+figure{margin:0;min-width:0}figcaption{margin:1em 0 .5em;font-weight:600}
+div{overflow:auto}img{display:block;max-width:100%}
+input:checked~main{display:block}input:checked~main img{max-width:none}
+</style><h1>方向对比</h1><input type="checkbox" id="full"><label for="full">查看原图</label>
+<main>""" + "".join(figures) + "</main></html>")
+
+# 在本轮素材目录执行，按实际文件替换。
+# write_comparison("compare.html", [("A · 筛选常驻", "a.png"), ("B · 内容优先", "b.png")])
+```
+
+### 动效与中断
+
+优先复用已有浏览器用例和录制。下面用 Python Playwright 的同步接口，传入已启动的浏览器、新输出目录和项目的测试函数。测试函数负责准备安全样例、真实触发操作、核对结果与恢复。两种偏好分别从相同初态开始。示例用弹窗，按项目改入口、定位和断言。
+
+```python
+from pathlib import Path
+from playwright.sync_api import expect
+
+def trace_motion(browser, out, exercise, width=1440, height=900):
+    out = Path(out)
+    out.mkdir(parents=True)
+    for mode in ("no-preference", "reduce"):
+        with browser.new_context(viewport={"width": width, "height": height},
+                                 reduced_motion=mode) as context:
+            context.tracing.start(screenshots=True, snapshots=True)
+            try:
+                exercise(context.new_page(), mode)
+            finally:
+                context.tracing.stop(path=out / f"{mode}.zip")
+
+def check_details(page, mode):
+    page.goto("http://localhost:3000/items")
+    reduced = page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
+    if reduced != (mode == "reduce"):
+        raise AssertionError("动态效果偏好未生效")
+    row = page.get_by_role("row").filter(has_text="订单 123")
+    opener = row.get_by_role("button", name="查看详情")
+    dialog = page.get_by_role("dialog", name="订单 123")
+    expect(dialog).to_be_hidden()
+    opener.click()
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(opener).to_be_focused()
+
+# trace_motion(browser, "motion-01", check_details)
+```
+
+用 `playwright show-trace <本轮目录>/<偏好>.zip` 在本地回放，检查进入、快速关闭、焦点归还、滚动锁释放，以及减少动态效果时是否移除非必要移动。回放是采样，短过渡看不清时另用慢放或性能录制。操作断言通过只证明行为，没看到的动画标为未验证。录制可能包含页面和请求数据，使用脱敏样例，保存在忽略目录。
 
 ## 五 Oil 专项
 
