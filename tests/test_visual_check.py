@@ -29,9 +29,9 @@ class PublicWorkflowTests(unittest.TestCase):
         paid = (TOOLS / "visual-oil.md").read_text(encoding="utf-8")
         stages = r"^(?:## 步骤.*|\*\*(?:你选|放行)\*\*|## 开单与取证|## 回修与打磨)$"
         self.assertEqual(re.findall(stages, public, re.M), re.findall(stages, paid, re.M))
-        self.assertIn("visual-check.md#公开版专项", public)
-        self.assertIn("## 公开版专项", SOURCE)
-        for section in ("三 实现页", "四 实现页断言", "公开版专项"):
+        self.assertIn("visual-check.md#本地对比页与动效检查", public)
+        self.assertIn("## 本地对比页与动效检查", SOURCE)
+        for section in ("三 实现页", "四 实现页断言", "本地对比页与动效检查"):
             public += SOURCE.split("## " + section + "\n", 1)[1].split("\n## ", 1)[0]
         self.assertNotRegex(public.lower(), r"\boil\b|oiloil|build_explorer\.py|shoot\.mjs|motion_check\.mjs|check_design_md\.py")
 
@@ -114,7 +114,7 @@ class VisualCheckTests(unittest.TestCase):
 
     def test_public_comparison_is_offline_and_can_show_original_size(self):
         namespace = {}
-        exec(snippet("公开版专项", language="python"), namespace)
+        exec(snippet("本地对比页与动效检查", language="python"), namespace)
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "compare.html"
             shots = [("A <筛选>", out.with_name("a.png")), ("B", out.with_name("b.jpg"))]
@@ -138,7 +138,7 @@ class VisualCheckTests(unittest.TestCase):
 
     def test_public_motion_replays_both_preferences_and_preserves_failure(self):
         namespace = {}
-        exec(snippet("公开版专项", 1, "python"), namespace)
+        exec(snippet("本地对比页与动效检查", 1, "python"), namespace)
         modes = []
 
         def exercise(page, mode):
