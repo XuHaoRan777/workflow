@@ -1,17 +1,32 @@
 #!/bin/sh
-# commit-msg 钩子（AGENTS.md 第 3、6 节），只检查，不改提交信息、不碰 specs：
+# commit-msg 钩子（AGENTS.md 第 3、6、13 节），只检查，不改提交信息、不碰 specs：
 #   1. 提交信息任意位置有 `Mode: fix`（含写在标题末尾），改了代码却没追加 docs/testlog.md，拒绝。
 #   2. 暂存区改到 scripts/workflow.conf 登记的 hardline 路径，提交信息没有一行 `硬线：<动了什么>`，拒绝。
 #   3. 改了代码的提交要有归属：一个存在的单元号、`Mode: fix`、或一行 `Unit: none`，都没有就拒绝。
 #      只有一个单元 in_progress 时 prepare-commit-msg 会自动补 `Unit: <单元号>`。
 #   4. 归档、移除待同步项时核对暂存的规格小节及产品条目引用。
+#   5. 拦截 docs/ 根目录非标准文件的新增，保留旧项目已有路径。
 # 「代码」指 docs/ 和 *.md 以外的文件。注释行和 `git commit -v` 附带的 diff 不算提交信息。
 # 安装：git config core.hooksPath scripts/hooks
 
 msg_file="$1"
 conf="scripts/workflow.conf"
 
-# 合并提交里的改动已在各自的提交上检查过
+validate_staged_docs() {
+  interpreter=python
+  command -v python >/dev/null 2>&1 || interpreter=python3
+  "$interpreter" -B scripts/validate_docs.py "$1"
+}
+
+# 合并和首次提交也检查新路径。用 Git 匹配根层，文件名和许可名单由校验器处理。
+if ! git diff --cached --quiet --no-renames --diff-filter=A -- ':(top,glob)docs/*'; then
+  if ! validate_staged_docs --staged-docs-root >&2; then
+    echo "commit-msg: docs-root 检查未通过，核对 docs/ 根目录的新增文件（AGENTS.md 第 13 节）" >&2
+    exit 1
+  fi
+fi
+
+# 其余合并改动已在各自的提交上检查过
 [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ] && exit 0
 
 # 去掉 CR、注释行，截断到 -v 的剪刀线为止
@@ -73,9 +88,7 @@ if printf '%s\n' "$staged" | grep -qE '^docs/(work/[^/]+/plan\.md|testlog\.md)$'
    git rev-parse -q --verify HEAD >/dev/null 2>&1 &&
    git diff --cached --no-renames -U0 -- 'docs/work/*/plan.md' docs/testlog.md |
      grep -qE '^\+- 归档状态：`archived`|^-\|.*待同步'; then
-  interpreter=python
-  command -v python >/dev/null 2>&1 || interpreter=python3
-  if ! "$interpreter" scripts/validate_docs.py --staged-promote; then
+  if ! validate_staged_docs --staged-promote; then
     echo "commit-msg: Promote 对账未通过，核对暂存内容（docs/howto/archive.md）" >&2
     status=1
   fi

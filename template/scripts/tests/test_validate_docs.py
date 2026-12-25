@@ -85,6 +85,45 @@ class ValidateDocsTests(unittest.TestCase):
     def test_valid_root_passes(self) -> None:
         self.assertEqual(self.codes(), [])
 
+    def test_docs_root_allows_standard_files_and_subdirectories(self) -> None:
+        write_file(self.root, "docs/testlog.md")
+        write_file(self.root, "docs/pitfalls.md")
+        write_file(self.root, "docs/reports/2026-12-25-性能评估.md", "[入口](../index.md)\n")
+        self.assertEqual(self.codes(), [])
+
+    def test_docs_root_ignores_local_os_metadata_but_not_hidden_reports(self) -> None:
+        for name in (".DS_Store", "Thumbs.db", "desktop.ini"):
+            write_file(self.root, f"docs/{name}")
+        self.assertEqual(self.codes(), [])
+        write_file(self.root, "docs/.summary.md")
+        self.assertEqual(self.codes(), ["docs-root"])
+
+    def test_docs_root_rejects_extra_files_without_head(self) -> None:
+        for name in ("review.md", "未命名 草稿.txt", "draft"):
+            write_file(self.root, f"docs/{name}")
+        self.assertEqual(self.codes(), ["docs-root"] * 3)
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        self.assertEqual(self.codes(), ["docs-root"] * 3)
+
+    def test_docs_root_existing_files_still_get_content_checks(self) -> None:
+        write_file(self.root, "docs/旧版说明.md")
+        commit_all(self.root)
+        write_file(self.root, "docs/旧版说明.md", "# 新内容\n")
+        self.assertEqual(self.codes(), [])
+        write_file(self.root, "docs/旧版说明.md", "[x](missing.md)\n")
+        self.assertEqual(self.codes(), ["broken-link"])
+
+    def test_docs_root_blocks_new_files_before_and_after_staging(self) -> None:
+        write_file(self.root, "docs/旧版说明.md")
+        commit_all(self.root)
+        write_file(self.root, "docs/research.md")
+        self.assertEqual(self.codes(), ["docs-root"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.codes(archive_gate=True), ["docs-root"])
+        subprocess.run(["git", "add", "docs/research.md"], cwd=self.root, check=True)
+        self.assertEqual(self.codes(), ["docs-root"])
+
     def test_backlog_accepts_legacy_readme_link(self) -> None:
         create_work_unit(self.root)
         write_file(self.root, "docs/work/EX-001-example/README.md", "# EX-001\n")
@@ -95,36 +134,36 @@ class ValidateDocsTests(unittest.TestCase):
 
     # 1. 敏感信息
     def test_plaintext_secret_is_reported(self) -> None:
-        write_file(self.root, "docs/notes.md", "JWT_SECRET=abc123\n")
+        write_file(self.root, "docs/pitfalls.md", "JWT_SECRET=abc123\n")
         self.assertIn("sensitive-value", self.codes())
 
     def test_ellipsis_placeholder_is_allowed(self) -> None:
-        write_file(self.root, "docs/notes.md", "DB_PASSWORD=...\nJWT_SECRET=\"…\"\n")
+        write_file(self.root, "docs/pitfalls.md", "DB_PASSWORD=...\nJWT_SECRET=\"…\"\n")
         self.assertEqual(self.codes(), [])
 
     def test_placeholder_secret_is_allowed(self) -> None:
-        write_file(self.root, "docs/notes.md", "JWT_SECRET=<your-secret>\nDB_PASSWORD=${DB_PASSWORD}\n")
+        write_file(self.root, "docs/pitfalls.md", "JWT_SECRET=<your-secret>\nDB_PASSWORD=${DB_PASSWORD}\n")
         self.assertEqual(self.codes(), [])
 
     def test_private_key_is_reported(self) -> None:
-        write_file(self.root, "docs/notes.md", "-----BEGIN RSA PRIVATE KEY-----\n")
+        write_file(self.root, "docs/pitfalls.md", "-----BEGIN RSA PRIVATE KEY-----\n")
         self.assertIn("private-key", self.codes())
 
     # 2. 链接
     def test_broken_docs_link_is_reported(self) -> None:
-        write_file(self.root, "docs/notes.md", "[x](missing.md)\n")
+        write_file(self.root, "docs/pitfalls.md", "[x](missing.md)\n")
         self.assertIn("broken-link", self.codes())
 
     def test_link_to_code_is_not_checked(self) -> None:
-        write_file(self.root, "docs/notes.md", "[x](../apps/api/deleted.ts)\n")
+        write_file(self.root, "docs/pitfalls.md", "[x](../apps/api/deleted.ts)\n")
         self.assertEqual(self.codes(), [])
 
     def test_links_in_fenced_code_are_ignored(self) -> None:
-        write_file(self.root, "docs/notes.md", "```md\n[x](missing.md)\n```\n")
+        write_file(self.root, "docs/pitfalls.md", "```md\n[x](missing.md)\n```\n")
         self.assertEqual(self.codes(), [])
 
     def test_external_and_fragment_links_are_allowed(self) -> None:
-        write_file(self.root, "docs/notes.md", "[a](https://example.com) [b](index.md#anything)\n")
+        write_file(self.root, "docs/pitfalls.md", "[a](https://example.com) [b](index.md#anything)\n")
         self.assertEqual(self.codes(), [])
 
     # 3. 工作单元状态
@@ -368,7 +407,7 @@ class ValidateDocsTests(unittest.TestCase):
             capture_output=True, text=True, encoding="utf-8", check=False,
         )
         self.assertEqual(result.returncode, 0, result.stdout)
-        write_file(self.root, "docs/notes.md", "[x](missing.md)\n")
+        write_file(self.root, "docs/pitfalls.md", "[x](missing.md)\n")
         result = subprocess.run(
             [sys.executable, str(SCRIPT_PATH), "--root", str(self.root)],
             capture_output=True, text=True, encoding="utf-8", check=False,
@@ -544,7 +583,7 @@ class KickoffTests(unittest.TestCase):
 
     def test_validation_issue_blocks_prompt(self) -> None:
         self.assertEqual(self.single(), [])
-        write_file(self.root, "docs/notes.md", "[x](missing.md)\n")
+        write_file(self.root, "docs/pitfalls.md", "[x](missing.md)\n")
         result = self.run_cli("EX-001")
         self.assertEqual(result.returncode, 1)
         self.assertIn("broken-link", result.stdout)
@@ -564,7 +603,7 @@ class KickoffTests(unittest.TestCase):
         unit_ids = self.relay(["B Agent 验收", "B Agent 验收"])
         commit_all(self.root)
         self.assertEqual(self.messages(unit_ids), [])
-        write_file(self.root, "docs/notes.md", "# 未提交\n")
+        write_file(self.root, "docs/pitfalls.md", "# 未提交\n")
         self.assertTrue(any("工作树干净" in message for message in self.messages(unit_ids)))
 
     def test_relay_with_manual_unit_before_tail_is_refused(self) -> None:

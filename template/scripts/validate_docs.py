@@ -13,7 +13,7 @@
 5. `specs/`、`context/`、`adr/`、`pitfalls.md` 不链接到 `docs/work/`。
 6. `docs/testlog.md` 的 `待同步` 行不超过 5 条，最早一行不超过 2 天。
 7. `AGENTS.md` 字数不超过 `scripts/workflow.conf` 的 `kernel-max-chars`（按字符计）。
-8. `--archive-gate`：已跟踪文件没有未提交改动（未跟踪文件只提示）；`workflow.conf` 登记了 `gate` 行时，
+8. `--archive-gate`：已跟踪文件没有未提交改动，提示未跟踪文件，仍检查第 20 项；`workflow.conf` 登记了 `gate` 行时，
    优先认当前代码记录，否则按门查同命令的最近祖先结果。门配置了 `gate-input` 时沿用还需输入指纹一致，
    并提示之后改过的代码文件（用户登记了 `gate-known-red` 的门只要求跑过）。
 9. 未归档、在 `cross-unit-ac-since` 当天及以后批准（或未批准）的 `spec.md` 不引用别的单元的 AC。
@@ -33,6 +33,7 @@
     和它们要消费的路径，归档时复核用（`docs/howto/archive.md`）。
 19. `--impact <单元号|fix>` 列候选。检查活动声明的来源、长期文档指向正式规格的新断锚点。
     本次归档或移走待同步项时查对应小节正文和来源条目上的引用，归档门复核最后一次提交。
+20. `docs/` 根目录只允许新增 index.md、backlog.md、testlog.md 和 pitfalls.md。项目 HEAD 已有文件可原位维护。
 
 `CLAUDE.md` 只含 `@AGENTS.md` 导入，不再需要内核同步检查。`workflow.conf` 的
 `hardline` 路径由 `scripts/hooks/commit-msg` 检查，不在这里。
@@ -96,6 +97,7 @@ def validate_repository(
 
     markdown_paths = [root / name for name in ("AGENTS.md", "CLAUDE.md") if (root / name).is_file()]
     docs_root = root / "docs"
+    check_docs_root(root, issues)
     if docs_root.is_dir():
         markdown_paths.extend(sorted(docs_root.rglob("*.md")))
     for path in markdown_paths:
@@ -140,6 +142,7 @@ def main() -> int:
     parser.add_argument("--downstream", metavar="单元号", help="列出依赖这个单元的活动单元和它们要消费的路径")
     parser.add_argument("--impact", metavar="单元号或fix", help="列出 Promote 目标、相关文档提交和反向引用，供语义对账")
     parser.add_argument("--staged-promote", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--staged-docs-root", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     for stream in (sys.stdout, sys.stderr):
@@ -147,9 +150,12 @@ def main() -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
 
     root = args.root.resolve()
-    if args.staged_promote:
+    if args.staged_promote or args.staged_docs_root:
         issues = []
-        check_promote(root, {}, issues, staged=True)
+        if args.staged_docs_root:
+            check_docs_root(root, issues, staged=True)
+        if args.staged_promote:
+            check_promote(root, {}, issues, staged=True)
         for issue in issues:
             print(issue)
         return int(bool(issues))

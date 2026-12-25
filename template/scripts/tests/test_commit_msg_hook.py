@@ -32,6 +32,9 @@ class CommitMsgHookTests(unittest.TestCase):
             (hooks / name).write_bytes((HOOKS_DIR / name).read_bytes())
             if os.name != "nt":
                 (hooks / name).chmod(stat.S_IRWXU)
+        scripts = HOOKS_DIR.parent
+        for source in (scripts / "validate_docs.py", *scripts.glob("vd_*.py")):
+            shutil.copy2(source, hooks.parent)
         self.git("config", "core.hooksPath", "scripts/hooks")
         self.write("scripts/workflow.conf", CONF)
         self.write("docs/testlog.md", "# 修正记录\n")
@@ -208,7 +211,37 @@ class CommitMsgHookTests(unittest.TestCase):
         self.git("checkout", "-q", "--orphan", "fresh")
         self.assertAccepted(self.commit("init: 套模板", "src/page.ts"))
 
-    # 4. 只有一个单元在做时自动补归属
+    # docs/ 根目录新增文件检查只认暂存区
+    def test_docs_root_rejects_even_first_commit(self) -> None:
+        self.git("checkout", "-q", "--orphan", "fresh")
+        result = self.commit("init: 套模板", "docs/index.md", "docs/评审 结果.txt")
+        self.assertRejected(result, "docs-root")
+        self.assertIn("docs/评审 结果.txt", result.stderr)
+
+    def test_docs_root_rejects_staged_os_metadata(self) -> None:
+        self.write("docs/.DS_Store")
+        self.assertAccepted(self.git("add", "-f", "docs/.DS_Store"))
+        self.assertRejected(self.git("commit", "-qm", "暂存系统文件"), "docs-root")
+
+    def test_docs_root_checks_staged_additions_only(self) -> None:
+        self.write("docs/notes.md")
+        self.write("docs/reports/2026-12-25-评审.md")
+        self.write("docs/pitfalls.md")
+        self.git("add", "docs/reports", "docs/pitfalls.md")
+        self.assertAccepted(self.git("commit", "-qm", "保存指定报告"))
+        self.git("add", "docs/notes.md")
+        (self.root / "docs/notes.md").unlink()
+        self.assertRejected(self.git("commit", "-qm", "加入临时笔记"), "docs-root")
+
+    def test_docs_root_legacy_file_can_change_but_not_move_to_new_root_name(self) -> None:
+        self.write("docs/legacy.md")
+        self.git("add", "docs/legacy.md")
+        self.assertAccepted(self.git("commit", "-q", "--no-verify", "-m", "旧版项目"))
+        self.assertAccepted(self.commit("维护旧文档", "docs/legacy.md"))
+        self.assertAccepted(self.git("mv", "docs/legacy.md", "docs/new.md"))
+        self.assertRejected(self.git("commit", "-qm", "改名"), "docs-root")
+
+    # 只有一个单元在做时自动补归属
     def test_single_in_progress_unit_is_filled_in(self) -> None:
         self.unit("EX-003-doing", "in_progress")
         self.assertAccepted(self.commit("feat: 新页面", "src/page.ts"))

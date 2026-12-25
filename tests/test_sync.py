@@ -156,6 +156,7 @@ class SyncTests(unittest.TestCase):
                                       "env-group api/config.example api/*.yml\n"),
             "api/config.example": "# 凭据：否；缺失：用默认值；端口\nPORT=3000\n",
             "api/app.yml": "port: ${PORT:3000}\n",
+            "docs/legacy.md": "# 历史项目说明\n",
             "docs/context/roadmap.md": "# 未来规划\n批量操作仍需交付。\n",
             "docs/specs/order.md": "# 订单\n## 取消\n单笔取消。\n",
             "docs/work/EX-001-old/spec.md": "# 旧格式\n> 状态：`approved`\n",
